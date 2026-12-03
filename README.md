@@ -4,10 +4,10 @@ A multi-client SaaS platform in which a central "Marketing CEO" coordinates
 specialised AI agents, with human approval for anything that spends money or
 publishes content.
 
-**Status: early development (v0.2).** Backend foundation and the Marketing CEO
-engine exist. The agents currently run on a **placeholder AI** that writes
-labelled test text, so no real marketing content is produced yet. No
-integrations or dashboard have been built.
+**Status: early development (v0.3).** Backend foundation, the Marketing CEO
+engine and one real agent tool (the SEO audit) exist. The other agents still run
+on a **placeholder AI** that writes labelled test text, so no real marketing
+content is produced yet. No integrations or dashboard have been built.
 
 ## Working now
 - Registration, login, signed expiring tokens, hashed passwords
@@ -21,6 +21,7 @@ integrations or dashboard have been built.
 - **Approvals:** the ad-proposal task cannot run until an owner or admin approves it
 - **AI gateway:** token counting, cost per call, monthly budget per client,
   fallback to the next model, easy to add real providers (see `backend/app/llm/`)
+- **SEO audit (real):** fetches the business's website and reports title, description, headings, image alt text, mobile tag, HTTPS, speed, robots.txt and sitemap with a score and plain-language advice. No AI model needed. Protected against being used to reach private networks.
 - **Ollama:** free AI on your own computer, optional. See [docs/OLLAMA.md](docs/OLLAMA.md)
 
 ## Technology
@@ -54,6 +55,12 @@ After creating a business (below), in `/docs`:
 3. `GET .../tasks`: see results (they say "MOCK OUTPUT").
 4. `POST .../tasks/{task_id}/approve` on the ad task, then `.../run`.
 5. `GET .../ai-usage`: tokens, cost and remaining budget.
+
+## Try the SEO audit
+`POST /api/v1/organizations/{org_id}/businesses/{business_id}/seo-audit`
+audits the business's website address and returns the finished task. The
+report is in `result.report` (score, findings, advice). Use a business whose
+website is a real public site. Limit: 10 audits an hour per client.
 
 ## Try it (demonstration)
 1. In `/docs`, open `POST /api/v1/auth/register`, press "Try it out", execute.

@@ -115,6 +115,7 @@ class TaskOut(Output):
     id: str
     business_id: str
     agent: str
+    kind: str | None
     title: str
     description: str
     priority: int

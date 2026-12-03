@@ -59,7 +59,8 @@ def test_success_uses_exact_token_counts_and_costs_nothing(client, make_tenant, 
     owner = make_tenant("o@example.com")
     business = client.post(f"{owner.url}/businesses", json=SHOP, headers=owner.headers).json()
     tasks = client.post(f"{owner.url}/businesses/{business['id']}/plan", headers=owner.headers).json()
-    done = client.post(f"{owner.url}/tasks/{tasks[0]['id']}/run", headers=owner.headers).json()
+    task = next(t for t in tasks if t["title"] == "Keyword research")
+    done = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
     assert done["status"] == "completed" and done["result"]["text"] == "Real-looking answer"
     line = client.get(f"{owner.url}/ai-usage", headers=owner.headers).json()["by_model"][0]
     assert (line["provider"], line["model"]) == ("ollama", "llama3.2:3b")
@@ -93,5 +94,6 @@ def test_ollama_not_running_is_a_clear_error_and_falls_back(client, make_tenant,
     owner = make_tenant("o@example.com")
     business = client.post(f"{owner.url}/businesses", json=SHOP, headers=owner.headers).json()
     tasks = client.post(f"{owner.url}/businesses/{business['id']}/plan", headers=owner.headers).json()
-    done = client.post(f"{owner.url}/tasks/{tasks[0]['id']}/run", headers=owner.headers).json()
+    task = next(t for t in tasks if t["title"] == "Keyword research")
+    done = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
     assert done["status"] == "completed" and "MOCK OUTPUT" in done["result"]["text"]

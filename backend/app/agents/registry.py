@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from ..llm.gateway import LlmGateway
 from ..models import Business, Task
+from .tools import run_seo_audit
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,8 @@ AGENTS: dict[str, AgentSpec] = {
 
 
 def run_agent(task: Task, business: Business, gateway: LlmGateway) -> dict:
+    if task.kind == "seo_audit":  # real work, no AI model needed
+        return run_seo_audit(business)
     spec = AGENTS[task.agent]
     prompt = (f"{task.title}\n\nBusiness: {business.name}\nWebsite: {business.website_url}\n"
               f"Platform: {business.platform}\nGoals: {business.goals or 'not stated'}\n\n"

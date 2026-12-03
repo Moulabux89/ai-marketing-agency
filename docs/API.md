@@ -20,6 +20,7 @@ Send `Authorization: Bearer <token>` on every non-public request.
 | PATCH | `/api/v1/organizations/{org_id}/businesses/{business_id}` | owner, admin, member |
 | DELETE | `/api/v1/organizations/{org_id}/businesses/{business_id}` | owner, admin |
 | POST | `/api/v1/organizations/{org_id}/businesses/{business_id}/plan` | owner, admin, member |
+| POST | `/api/v1/organizations/{org_id}/businesses/{business_id}/seo-audit` | owner, admin, member |
 | POST | `/api/v1/organizations/{org_id}/businesses/{business_id}/run-pending` | owner, admin, member |
 | GET | `/api/v1/organizations/{org_id}/tasks` | any member |
 | GET | `/api/v1/organizations/{org_id}/tasks/{task_id}` | any member |

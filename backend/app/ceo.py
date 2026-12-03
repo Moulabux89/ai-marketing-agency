@@ -13,21 +13,23 @@ from sqlalchemy.orm import Session
 from .agents.registry import AGENTS, run_agent
 from .llm.gateway import LlmGateway
 from .llm.providers import BudgetExceeded, LlmError
+from .seo.fetcher import BlockedUrl, FetchError
 from .models import Business, Task, TaskStatus
 
 log = logging.getLogger(__name__)
 
-# (agent, title, description, priority) - priority 1 is most important.
+# (agent, title, description, priority, kind) - priority 1 is most important.
+# kind names a real tool the task uses instead of an AI model (None = AI model).
 STARTER_PLAN = [
-    ("seo", "Run an SEO audit", "Review titles, descriptions and technical basics of the store.", 1),
-    ("seo", "Keyword research", "Find keywords buyers use to search for these products.", 2),
-    ("content", "Improve product descriptions", "Propose better product descriptions.", 2),
-    ("social", "Create a 2-week social content calendar", "Facebook and Instagram post ideas.", 2),
-    ("ads", "Draft an ad campaign proposal", "Proposal only. No money is spent.", 2),
-    ("competitor", "Competitor overview", "Summarise public information about competitors.", 3),
-    ("acquisition", "Draft lead follow-up templates", "Short messages for new leads.", 3),
-    ("analytics", "Define the reporting baseline", "Which numbers to track every week.", 3),
-    ("growth", "Review the plan against the goals", "Check the plan supports the stated goals.", 3),
+    ("seo", "Run an SEO audit", "Check the website's titles, descriptions, headings and technical basics.", 1, "seo_audit"),
+    ("seo", "Keyword research", "Find keywords buyers use to search for these products.", 2, None),
+    ("content", "Improve product descriptions", "Propose better product descriptions.", 2, None),
+    ("social", "Create a 2-week social content calendar", "Facebook and Instagram post ideas.", 2, None),
+    ("ads", "Draft an ad campaign proposal", "Proposal only. No money is spent.", 2, None),
+    ("competitor", "Competitor overview", "Summarise public information about competitors.", 3, None),
+    ("acquisition", "Draft lead follow-up templates", "Short messages for new leads.", 3, None),
+    ("analytics", "Define the reporting baseline", "Which numbers to track every week.", 3, None),
+    ("growth", "Review the plan against the goals", "Check the plan supports the stated goals.", 3, None),
 ]
 RUNNABLE = (TaskStatus.PENDING, TaskStatus.APPROVED)
 DEAD_ENDS = (TaskStatus.FAILED, TaskStatus.REJECTED)
@@ -42,12 +44,12 @@ def plan_for_business(db: Session, business: Business) -> list[Task]:
     existing = set(db.scalars(select(Task.title).where(
         Task.business_id == business.id, Task.status.not_in(DEAD_ENDS))))
     created = []
-    for agent, title, description, priority in STARTER_PLAN:
+    for agent, title, description, priority, kind in STARTER_PLAN:
         if title in existing:
             continue
         needs_approval = AGENTS[agent].requires_approval
         task = Task(organization_id=business.organization_id, business_id=business.id,
-                    agent=agent, title=title, description=description, priority=priority,
+                    agent=agent, kind=kind, title=title, description=description, priority=priority,
                     requires_approval=needs_approval,
                     status=TaskStatus.AWAITING_APPROVAL if needs_approval else TaskStatus.PENDING)
         db.add(task)
@@ -77,7 +79,9 @@ def run_task(db: Session, org_id: str, task_id: str) -> Task:
         result = run_agent(task, business, LlmGateway(db, org_id, business.id, task.id))
     except BudgetExceeded as error:  # not the task's fault: put it back untouched
         task.status, task.attempts, task.error = back_to, task.attempts - 1, str(error)
-    except LlmError as error:  # temporary failure: retry until attempts run out
+    except BlockedUrl as error:  # the address itself is not allowed: retrying cannot help
+        task.status, task.error, task.finished_at = TaskStatus.FAILED, str(error), now()
+    except (LlmError, FetchError) as error:  # temporary failure: retry until attempts run out
         task.error = str(error)[:1000]
         if task.attempts >= task.max_attempts:
             task.status, task.finished_at = TaskStatus.FAILED, now()

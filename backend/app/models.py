@@ -98,6 +98,7 @@ class Task(Base):
     business_id: Mapped[str] = mapped_column(
         ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
     agent: Mapped[str] = mapped_column(String(30))
+    kind: Mapped[str | None] = mapped_column(String(40), nullable=True)  # tasks with real tools
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     priority: Mapped[int] = mapped_column(Integer, default=2)

@@ -59,13 +59,13 @@ def test_plan_creates_tasks_and_is_repeatable(client, shop):
     tasks = plan(client, owner, business_id)
     assert len(tasks) == 9
     assert by_title(tasks, "ad campaign")["status"] == "awaiting_approval"
-    assert by_title(tasks, "SEO audit")["status"] == "pending"
+    assert by_title(tasks, "Keyword research")["status"] == "pending"
     assert plan(client, owner, business_id) == []  # nothing duplicated
 
 
 def test_run_task_records_result_and_usage(client, shop):
     owner, business_id = shop
-    task = by_title(plan(client, owner, business_id), "SEO audit")
+    task = by_title(plan(client, owner, business_id), "Keyword research")
     done = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
     assert done["status"] == "completed" and done["attempts"] == 1
     assert "MOCK OUTPUT" in done["result"]["text"]
@@ -129,7 +129,7 @@ def test_retry_then_success(client, shop, chain, provider):
     owner, business_id = shop
     provider("flaky", Flaky(failures=2))
     chain("flaky/m")
-    task = by_title(plan(client, owner, business_id), "SEO audit")
+    task = by_title(plan(client, owner, business_id), "Keyword research")
     url = f"{owner.url}/tasks/{task['id']}/run"
     first = client.post(url, headers=owner.headers).json()
     assert first["status"] == "pending" and "temporarily down" in first["error"]
@@ -143,16 +143,18 @@ def test_task_fails_after_max_attempts(client, shop, chain, provider):
     provider("down", Flaky(failures=99))
     chain("down/m")
     plan(client, owner, business_id)
-    result = client.post(f"{owner.url}/businesses/{business_id}/run-pending?limit=1",
-                         headers=owner.headers).json()
-    assert result[0]["status"] == "failed" and result[0]["attempts"] == 3
+    results = client.post(f"{owner.url}/businesses/{business_id}/run-pending",
+                          headers=owner.headers).json()
+    keyword = by_title(results, "Keyword research")
+    assert keyword["status"] == "failed" and keyword["attempts"] == 3
+    assert by_title(results, "SEO audit")["status"] == "completed"  # needs no AI model
 
 
 def test_fallback_to_next_model(client, shop, chain, provider):
     owner, business_id = shop
     provider("down", Flaky(failures=99))
     chain("down/m,mock/mock-free")
-    task = by_title(plan(client, owner, business_id), "SEO audit")
+    task = by_title(plan(client, owner, business_id), "Keyword research")
     done = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
     assert done["status"] == "completed" and done["attempts"] == 1
     assert usage(client, owner)["by_model"][0]["provider"] == "mock"
@@ -191,7 +193,7 @@ def test_budget_stops_ai_and_task_can_resume(client, shop, chain):
 def test_zero_budget_switches_ai_off(client, shop):
     owner, business_id = shop
     client.put(f"{owner.url}/ai-budget", json={"monthly_budget_usd": 0}, headers=owner.headers)
-    task = by_title(plan(client, owner, business_id), "SEO audit")
+    task = by_title(plan(client, owner, business_id), "Keyword research")
     result = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
     assert result["status"] == "pending" and "budget" in result["error"]
     assert usage(client, owner)["by_model"] == []
@@ -202,7 +204,7 @@ def test_zero_budget_switches_ai_off(client, shop):
 def test_unpriced_model_is_refused(client, shop, chain):
     owner, business_id = shop
     chain("mock/unknown-model")
-    task = by_title(plan(client, owner, business_id), "SEO audit")
+    task = by_title(plan(client, owner, business_id), "Keyword research")
     result = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
     assert result["status"] == "pending" and "No price configured" in result["error"]
 
@@ -215,7 +217,7 @@ def test_crash_is_hidden_from_api(client, shop, provider, chain):
             raise RuntimeError("secret internal detail")
     provider("broken", Broken())
     chain("broken/m")
-    task = by_title(plan(client, owner, business_id), "SEO audit")
+    task = by_title(plan(client, owner, business_id), "Keyword research")
     result = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
     assert result["status"] == "failed" and result["error"] == "Internal error"
     assert "secret" not in str(result)

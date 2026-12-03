@@ -44,6 +44,8 @@ membership, and each query on client data filters by `organization_id`.
 | `backend/app/ceo.py` | Planner, task runner, retries |
 | `backend/app/agents/registry.py` | The 8 agents (text only for now) |
 | `backend/app/llm/` | AI providers, prices, gateway with budget |
+| `backend/app/seo/` | Safe page fetcher, HTML analysis and scoring, full audit |
+| `backend/app/agents/tools.py` | Agent abilities that need no AI model |
 | `backend/migrations/` | Database version history |
 
 ## Decisions, in simple words
@@ -61,5 +63,6 @@ membership, and each query on client data filters by `organization_id`.
 4. The gateway checks the monthly budget, tries each configured model in order, and records tokens and cost.
 5. Temporary AI failure: retry up to 3 times, then `failed`. Budget reached: the task is put back untouched and can resume after the budget is raised.
 
-Agents only return text. None of them can publish, spend or change a store.
+A task with a `kind` (today: `seo_audit`) runs a real tool instead of asking an AI model.
+Agents only return text or reports. None of them can publish, spend or change a store.
 The planner is a fixed list, not yet written by an AI model.

@@ -9,6 +9,7 @@ from .. import ceo, schemas
 from ..deps import DB, AnyMember, Editor, Manager, audit
 from ..llm.gateway import month_start, spent_this_month
 from ..models import Business, LlmUsage, Organization, Task, TaskStatus
+from ..security import seo_limiter
 
 router = APIRouter(prefix="/organizations/{org_id}", tags=["tasks"])
 
@@ -38,6 +39,26 @@ def plan(org_id: str, business_id: str, actor: Editor, db: DB):
           business_id=business_id, created=len(tasks))
     db.commit()
     return tasks
+
+
+@router.post("/businesses/{business_id}/seo-audit", status_code=201, response_model=schemas.TaskOut)
+def seo_audit(org_id: str, business_id: str, actor: Editor, db: DB):
+    """Audit the business's website now and return the finished task with the report.
+
+    Needs no AI model. A site that cannot be reached leaves the task pending
+    (run it again later); a private or internal address fails at once.
+    """
+    business = _business(db, org_id, business_id)
+    if not seo_limiter.allow(f"seo:{org_id}", 10, 3600):
+        raise HTTPException(429, "Too many audits. Please try again in an hour.",
+                            {"Retry-After": "3600"})
+    task = Task(organization_id=org_id, business_id=business_id, agent="seo", kind="seo_audit",
+                title="SEO audit", description=f"Audit of {business.website_url}", priority=1,
+                status=TaskStatus.PENDING, requires_approval=False)
+    db.add(task)
+    audit(db, "seo_audit.requested", actor.user_id, org_id, business_id=business_id)
+    db.commit()
+    return ceo.run_task(db, org_id, task.id)
 
 
 @router.post("/businesses/{business_id}/run-pending", response_model=list[schemas.TaskOut])

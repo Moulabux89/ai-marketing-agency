@@ -678,6 +678,63 @@
         }
       }
     },
+    "/api/v1/organizations/{org_id}/businesses/{business_id}/seo-audit": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Seo Audit",
+        "description": "Audit the business's website now and return the finished task with the report.\n\nNeeds no AI model. A site that cannot be reached leaves the task pending\n(run it again later); a private or internal address fails at once.",
+        "operationId": "seo_audit_api_v1_organizations__org_id__businesses__business_id__seo_audit_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "business_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Business Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{org_id}/businesses/{business_id}/run-pending": {
       "post": {
         "tags": [
@@ -1607,6 +1664,17 @@
             "type": "string",
             "title": "Agent"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "title": {
             "type": "string",
             "title": "Title"
@@ -1680,6 +1748,7 @@
           "id",
           "business_id",
           "agent",
+          "kind",
           "title",
           "description",
           "priority",

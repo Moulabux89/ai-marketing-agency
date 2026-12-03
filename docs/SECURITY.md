@@ -7,10 +7,18 @@
 - Audit log with no edit or delete endpoint (database administrators can still change it)
 - Login rate limit per email and address
 
+- Website audits cannot be used to reach private networks (SSRF protection): only http/https on
+  ports 80 and 443, every address and every redirect is checked, the address actually connected to
+  is checked again, pages are cut at 1 MB, 10 second timeouts, 10 audits an hour per client
 - Approval gate: ad proposals cannot run before an owner or admin approves
 - AI budget per client (default $5 a month, 0 switches AI off); cost recorded per call
 
-## Known gaps (do not host publicly yet)
+## Known gaps
+- Website audit: the check of the connected address happens after the connection is made, so in a
+  rare DNS-swap attack one read-only request could still reach a private address (the answer is
+  discarded). Running the server in a network without access to internal systems closes this fully
+- The audit identifies itself as AIMarketingAgencyBot and does not read robots.txt rules for the
+  page itself, because the site owner asked for the audit. Do not use it on sites you do not manage (do not host publicly yet)
 - No rate limit on registration or per address across many emails
 - Rate limit is per process and resets on restart; behind a proxy it needs
   trusted forwarded-address settings
