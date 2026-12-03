@@ -1,0 +1,139 @@
+"""Marketing tasks: planning, running, approvals and AI usage."""
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from .. import ceo, schemas
+from ..deps import DB, AnyMember, Editor, Manager, audit
+from ..llm.gateway import month_start, spent_this_month
+from ..models import Business, LlmUsage, Organization, Task, TaskStatus
+
+router = APIRouter(prefix="/organizations/{org_id}", tags=["tasks"])
+
+
+def _business(db: Session, org_id: str, business_id: str) -> Business:
+    business = db.scalar(select(Business).where(
+        Business.id == business_id, Business.organization_id == org_id))
+    if business is None:
+        raise HTTPException(404, "Business not found")
+    return business
+
+
+def _task(db: Session, org_id: str, task_id: str) -> Task:
+    task = db.scalar(select(Task).where(Task.id == task_id, Task.organization_id == org_id))
+    if task is None:
+        raise HTTPException(404, "Task not found")
+    return task
+
+
+@router.post("/businesses/{business_id}/plan", status_code=201,
+             response_model=list[schemas.TaskOut])
+def plan(org_id: str, business_id: str, actor: Editor, db: DB):
+    """The CEO creates the starter marketing tasks (existing ones are kept)."""
+    business = _business(db, org_id, business_id)
+    tasks = ceo.plan_for_business(db, business)
+    audit(db, "tasks.planned", actor.user_id, org_id,
+          business_id=business_id, created=len(tasks))
+    db.commit()
+    return tasks
+
+
+@router.post("/businesses/{business_id}/run-pending", response_model=list[schemas.TaskOut])
+def run_pending(org_id: str, business_id: str, actor: Editor, db: DB,
+                limit: Annotated[int, Query(ge=1, le=50)] = 10):
+    """Run runnable tasks, most important first. Tasks awaiting approval are skipped."""
+    _business(db, org_id, business_id)
+    tasks = ceo.run_pending(db, org_id, business_id, limit)
+    audit(db, "tasks.run_pending", actor.user_id, org_id,
+          business_id=business_id, ran=len(tasks))
+    db.commit()
+    return tasks
+
+
+@router.get("/tasks", response_model=list[schemas.TaskOut])
+def list_tasks(org_id: str, _: AnyMember, db: DB, business_id: str | None = None,
+               status: TaskStatus | None = None,
+               limit: Annotated[int, Query(ge=1, le=200)] = 100,
+               offset: Annotated[int, Query(ge=0)] = 0):
+    query = select(Task).where(Task.organization_id == org_id)
+    if business_id:
+        query = query.where(Task.business_id == business_id)
+    if status:
+        query = query.where(Task.status == status)
+    return db.scalars(query.order_by(Task.priority, Task.created_at, Task.id)
+                      .limit(limit).offset(offset)).all()
+
+
+@router.get("/tasks/{task_id}", response_model=schemas.TaskOut)
+def get_task(org_id: str, task_id: str, _: AnyMember, db: DB):
+    return _task(db, org_id, task_id)
+
+
+@router.post("/tasks/{task_id}/run", response_model=schemas.TaskOut)
+def run_task(org_id: str, task_id: str, actor: Editor, db: DB):
+    _task(db, org_id, task_id)
+    try:
+        task = ceo.run_task(db, org_id, task_id)
+    except ceo.NotRunnable:
+        db.rollback()
+        current = _task(db, org_id, task_id).status
+        raise HTTPException(409, f"Task cannot run while it is '{current}'")
+    audit(db, "task.run", actor.user_id, org_id, task_id=task_id, status=task.status)
+    db.commit()
+    return task
+
+
+def _decide(db: Session, org_id: str, task_id: str, actor_id: str, decision: TaskStatus):
+    _task(db, org_id, task_id)
+    changed = db.execute(update(Task).where(
+        Task.id == task_id, Task.organization_id == org_id,
+        Task.status == TaskStatus.AWAITING_APPROVAL
+    ).values(status=decision, approved_by=actor_id, updated_at=ceo.now())).rowcount
+    if not changed:
+        db.rollback()
+        current = _task(db, org_id, task_id).status
+        raise HTTPException(409, f"Task is '{current}', not awaiting approval")
+    audit(db, f"task.{decision.value}", actor_id, org_id, task_id=task_id)
+    db.commit()
+    return _task(db, org_id, task_id)
+
+
+@router.post("/tasks/{task_id}/approve", response_model=schemas.TaskOut)
+def approve(org_id: str, task_id: str, actor: Manager, db: DB):
+    return _decide(db, org_id, task_id, actor.user_id, TaskStatus.APPROVED)
+
+
+@router.post("/tasks/{task_id}/reject", response_model=schemas.TaskOut)
+def reject(org_id: str, task_id: str, actor: Manager, db: DB):
+    return _decide(db, org_id, task_id, actor.user_id, TaskStatus.REJECTED)
+
+
+@router.get("/ai-usage", response_model=schemas.UsageOut)
+def ai_usage(org_id: str, _: Manager, db: DB):
+    """This month's AI calls, tokens and cost, against the budget."""
+    org = db.get(Organization, org_id)
+    rows = db.execute(
+        select(LlmUsage.provider, LlmUsage.model, func.count(), func.sum(LlmUsage.tokens_in),
+               func.sum(LlmUsage.tokens_out), func.sum(LlmUsage.cost_micro_usd))
+        .where(LlmUsage.organization_id == org_id, LlmUsage.created_at >= month_start())
+        .group_by(LlmUsage.provider, LlmUsage.model).order_by(LlmUsage.provider, LlmUsage.model)
+    ).all()
+    spent = spent_this_month(db, org_id)
+    budget = org.monthly_ai_budget_micro_usd
+    return schemas.UsageOut(
+        month_start=month_start(), budget_usd=budget / 1e6, spent_usd=spent / 1e6,
+        remaining_usd=max(budget - spent, 0) / 1e6,
+        by_model=[schemas.UsageLine(provider=p, model=m, calls=int(c), tokens_in=int(i),
+                                    tokens_out=int(o), cost_usd=int(cost) / 1e6) for p, m, c, i, o, cost in rows])
+
+
+@router.put("/ai-budget", response_model=schemas.UsageOut)
+def set_budget(org_id: str, data: schemas.BudgetIn, actor: Manager, db: DB):
+    """Set the monthly AI spending limit. 0 switches AI off."""
+    org = db.get(Organization, org_id)
+    org.monthly_ai_budget_micro_usd = round(data.monthly_budget_usd * 1e6)
+    audit(db, "ai_budget.set", actor.user_id, org_id, monthly_budget_usd=data.monthly_budget_usd)
+    db.commit()
+    return ai_usage(org_id, actor, db)

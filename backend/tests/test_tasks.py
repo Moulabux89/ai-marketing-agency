@@ -1,0 +1,228 @@
+import pytest
+
+from app.config import get_settings
+from app.llm.providers import PROVIDERS, Completion, ProviderError
+from tests.conftest import SHOP
+
+
+@pytest.fixture
+def shop(client, make_tenant):
+    owner = make_tenant("owner@example.com")
+    business = client.post(f"{owner.url}/businesses", json=SHOP, headers=owner.headers).json()
+    return owner, business["id"]
+
+
+def plan(client, owner, business_id):
+    response = client.post(f"{owner.url}/businesses/{business_id}/plan", headers=owner.headers)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def by_title(tasks, text):
+    return next(t for t in tasks if text in t["title"])
+
+
+def usage(client, owner):
+    return client.get(f"{owner.url}/ai-usage", headers=owner.headers).json()
+
+
+@pytest.fixture
+def chain(monkeypatch):
+    def set_chain(value):
+        monkeypatch.setattr(get_settings(), "llm_chain", value)
+    return set_chain
+
+
+class Flaky:
+    """Fails a set number of times, then works."""
+    def __init__(self, failures):
+        self.failures = failures
+
+    def complete(self, model, system, prompt):
+        if self.failures > 0:
+            self.failures -= 1
+            raise ProviderError("temporarily down")
+        return Completion("ok", 10, 10)
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    def add(name, impl):
+        monkeypatch.setitem(PROVIDERS, name, impl)
+        from app.llm import providers
+        monkeypatch.setitem(providers.PRICES, (name, "m"), (0.0, 0.0))
+    return add
+
+
+def test_plan_creates_tasks_and_is_repeatable(client, shop):
+    owner, business_id = shop
+    tasks = plan(client, owner, business_id)
+    assert len(tasks) == 9
+    assert by_title(tasks, "ad campaign")["status"] == "awaiting_approval"
+    assert by_title(tasks, "SEO audit")["status"] == "pending"
+    assert plan(client, owner, business_id) == []  # nothing duplicated
+
+
+def test_run_task_records_result_and_usage(client, shop):
+    owner, business_id = shop
+    task = by_title(plan(client, owner, business_id), "SEO audit")
+    done = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
+    assert done["status"] == "completed" and done["attempts"] == 1
+    assert "MOCK OUTPUT" in done["result"]["text"]
+    report = usage(client, owner)
+    line = report["by_model"][0]
+    assert line["calls"] == 1 and line["tokens_in"] > 0 and line["cost_usd"] == 0
+    assert report["spent_usd"] == 0 and report["remaining_usd"] == 5.0
+    again = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers)
+    assert again.status_code == 409  # a finished task cannot run twice
+
+
+def test_ads_task_needs_approval_before_running(client, shop):
+    owner, business_id = shop
+    ads = by_title(plan(client, owner, business_id), "ad campaign")
+    url = f"{owner.url}/tasks/{ads['id']}"
+    assert client.post(url + "/run", headers=owner.headers).status_code == 409
+    assert usage(client, owner)["by_model"] == []  # the AI was never called
+    assert client.post(url + "/approve", headers=owner.headers).json()["status"] == "approved"
+    assert client.post(url + "/approve", headers=owner.headers).status_code == 409
+    assert client.post(url + "/run", headers=owner.headers).json()["status"] == "completed"
+    log = client.get(f"{owner.url}/audit-logs", headers=owner.headers).json()
+    assert "task.approved" in {entry["action"] for entry in log}
+
+
+def test_rejected_task_never_runs(client, shop):
+    owner, business_id = shop
+    ads = by_title(plan(client, owner, business_id), "ad campaign")
+    url = f"{owner.url}/tasks/{ads['id']}"
+    assert client.post(url + "/reject", headers=owner.headers).json()["status"] == "rejected"
+    assert client.post(url + "/run", headers=owner.headers).status_code == 409
+    assert plan(client, owner, business_id)[0]["title"] == ads["title"]  # may be planned again
+
+
+def test_only_managers_approve(client, make_tenant, shop):
+    owner, business_id = shop
+    member = make_tenant("m@example.com")
+    client.post(f"{owner.url}/members", headers=owner.headers,
+                json={"email": member.email, "role": "member"})
+    ads = by_title(plan(client, owner, business_id), "ad campaign")
+    url = f"{owner.url}/tasks/{ads['id']}"
+    assert client.post(url + "/approve", headers=member.headers).status_code == 403
+    assert client.get(f"{owner.url}/ai-usage", headers=member.headers).status_code == 403
+    assert client.put(f"{owner.url}/ai-budget", json={"monthly_budget_usd": 99},
+                      headers=member.headers).status_code == 403
+
+
+def test_viewer_cannot_plan_or_run(client, make_tenant, shop):
+    owner, business_id = shop
+    viewer = make_tenant("v@example.com")
+    client.post(f"{owner.url}/members", headers=owner.headers,
+                json={"email": viewer.email, "role": "viewer"})
+    task = plan(client, owner, business_id)[0]
+    assert client.post(f"{owner.url}/businesses/{business_id}/plan",
+                       headers=viewer.headers).status_code == 403
+    assert client.post(f"{owner.url}/tasks/{task['id']}/run",
+                       headers=viewer.headers).status_code == 403
+    assert client.get(f"{owner.url}/tasks", headers=viewer.headers).status_code == 200
+
+
+def test_retry_then_success(client, shop, chain, provider):
+    owner, business_id = shop
+    provider("flaky", Flaky(failures=2))
+    chain("flaky/m")
+    task = by_title(plan(client, owner, business_id), "SEO audit")
+    url = f"{owner.url}/tasks/{task['id']}/run"
+    first = client.post(url, headers=owner.headers).json()
+    assert first["status"] == "pending" and "temporarily down" in first["error"]
+    assert client.post(url, headers=owner.headers).json()["status"] == "pending"
+    last = client.post(url, headers=owner.headers).json()
+    assert last["status"] == "completed" and last["attempts"] == 3 and last["error"] is None
+
+
+def test_task_fails_after_max_attempts(client, shop, chain, provider):
+    owner, business_id = shop
+    provider("down", Flaky(failures=99))
+    chain("down/m")
+    plan(client, owner, business_id)
+    result = client.post(f"{owner.url}/businesses/{business_id}/run-pending?limit=1",
+                         headers=owner.headers).json()
+    assert result[0]["status"] == "failed" and result[0]["attempts"] == 3
+
+
+def test_fallback_to_next_model(client, shop, chain, provider):
+    owner, business_id = shop
+    provider("down", Flaky(failures=99))
+    chain("down/m,mock/mock-free")
+    task = by_title(plan(client, owner, business_id), "SEO audit")
+    done = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
+    assert done["status"] == "completed" and done["attempts"] == 1
+    assert usage(client, owner)["by_model"][0]["provider"] == "mock"
+
+
+def test_run_pending_skips_unapproved_and_orders_by_priority(client, shop):
+    owner, business_id = shop
+    plan(client, owner, business_id)
+    ran = client.post(f"{owner.url}/businesses/{business_id}/run-pending",
+                      headers=owner.headers).json()
+    assert len(ran) == 8 and all(t["status"] == "completed" for t in ran)
+    assert [t["priority"] for t in ran] == sorted(t["priority"] for t in ran)
+    left = client.get(f"{owner.url}/tasks?status=awaiting_approval", headers=owner.headers).json()
+    assert [t["agent"] for t in left] == ["ads"]
+
+
+def test_budget_stops_ai_and_task_can_resume(client, shop, chain):
+    owner, business_id = shop
+    chain("mock/mock-paid")  # invented test price, see providers.py
+    plan(client, owner, business_id)
+    set_budget = client.put(f"{owner.url}/ai-budget", json={"monthly_budget_usd": 0.005},
+                            headers=owner.headers)
+    assert set_budget.json()["budget_usd"] == 0.005
+    ran = client.post(f"{owner.url}/businesses/{business_id}/run-pending",
+                      headers=owner.headers).json()
+    assert ran[0]["status"] == "completed"
+    assert ran[-1]["status"] == "pending" and ran[-1]["error"] == "Monthly AI budget reached"
+    assert ran[-1]["attempts"] == 0
+    report = usage(client, owner)
+    assert report["remaining_usd"] == 0 and report["spent_usd"] >= 0.005
+    client.put(f"{owner.url}/ai-budget", json={"monthly_budget_usd": 50}, headers=owner.headers)
+    resumed = client.post(f"{owner.url}/tasks/{ran[-1]['id']}/run", headers=owner.headers).json()
+    assert resumed["status"] == "completed"
+
+
+def test_zero_budget_switches_ai_off(client, shop):
+    owner, business_id = shop
+    client.put(f"{owner.url}/ai-budget", json={"monthly_budget_usd": 0}, headers=owner.headers)
+    task = by_title(plan(client, owner, business_id), "SEO audit")
+    result = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
+    assert result["status"] == "pending" and "budget" in result["error"]
+    assert usage(client, owner)["by_model"] == []
+    bad = client.put(f"{owner.url}/ai-budget", json={"monthly_budget_usd": -1}, headers=owner.headers)
+    assert bad.status_code == 422
+
+
+def test_unpriced_model_is_refused(client, shop, chain):
+    owner, business_id = shop
+    chain("mock/unknown-model")
+    task = by_title(plan(client, owner, business_id), "SEO audit")
+    result = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
+    assert result["status"] == "pending" and "No price configured" in result["error"]
+
+
+def test_crash_is_hidden_from_api(client, shop, provider, chain):
+    owner, business_id = shop
+
+    class Broken:
+        def complete(self, *args):
+            raise RuntimeError("secret internal detail")
+    provider("broken", Broken())
+    chain("broken/m")
+    task = by_title(plan(client, owner, business_id), "SEO audit")
+    result = client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).json()
+    assert result["status"] == "failed" and result["error"] == "Internal error"
+    assert "secret" not in str(result)
+
+
+def test_deleting_business_removes_its_tasks(client, shop):
+    owner, business_id = shop
+    plan(client, owner, business_id)
+    client.delete(f"{owner.url}/businesses/{business_id}", headers=owner.headers)
+    assert client.get(f"{owner.url}/tasks", headers=owner.headers).json() == []
