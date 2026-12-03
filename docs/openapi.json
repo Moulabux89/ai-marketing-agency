@@ -970,6 +970,63 @@
         }
       }
     },
+    "/api/v1/organizations/{org_id}/tasks/{task_id}/report": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Seo Report",
+        "description": "A finished SEO audit as a printable page. Save it as .html and open it in a browser.",
+        "operationId": "seo_report_api_v1_organizations__org_id__tasks__task_id__report_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{org_id}/tasks/{task_id}/run": {
       "post": {
         "tags": [

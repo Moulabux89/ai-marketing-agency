@@ -2,6 +2,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
@@ -10,6 +11,7 @@ from ..deps import DB, AnyMember, Editor, Manager, audit
 from ..llm.gateway import month_start, spent_this_month
 from ..models import Business, LlmUsage, Organization, Task, TaskStatus
 from ..security import seo_limiter
+from ..seo import report as report_page
 
 router = APIRouter(prefix="/organizations/{org_id}", tags=["tasks"])
 
@@ -90,6 +92,21 @@ def list_tasks(org_id: str, _: AnyMember, db: DB, business_id: str | None = None
 @router.get("/tasks/{task_id}", response_model=schemas.TaskOut)
 def get_task(org_id: str, task_id: str, _: AnyMember, db: DB):
     return _task(db, org_id, task_id)
+
+
+@router.get("/tasks/{task_id}/report", response_class=HTMLResponse)
+def seo_report(org_id: str, task_id: str, _: AnyMember, db: DB):
+    """A finished SEO audit as a printable page. Save it as .html and open it in a browser."""
+    task = _task(db, org_id, task_id)
+    report = (task.result or {}).get("report")
+    if task.kind != "seo_audit" or task.status != TaskStatus.COMPLETED or not report:
+        raise HTTPException(409, "Only a completed SEO audit has a report")
+    business = db.get(Business, task.business_id)
+    page = report_page.render_html(report, business.name if business else "Website",
+                                   (task.finished_at or task.created_at).strftime("%d %B %Y"))
+    return HTMLResponse(page, headers={
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+        "Content-Disposition": 'inline; filename="seo-audit.html"'})
 
 
 @router.post("/tasks/{task_id}/run", response_model=schemas.TaskOut)

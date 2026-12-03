@@ -10,6 +10,8 @@
 - Website audits cannot be used to reach private networks (SSRF protection): only http/https on
   ports 80 and 443, every address and every redirect is checked, the address actually connected to
   is checked again, pages are cut at 1 MB, 10 second timeouts, 10 audits an hour per client
+- The audit report page escapes every text that came from the audited website, and is sent with a
+  Content-Security-Policy that blocks scripts
 - Approval gate: ad proposals cannot run before an owner or admin approves
 - AI budget per client (default $5 a month, 0 switches AI off); cost recorded per call
 

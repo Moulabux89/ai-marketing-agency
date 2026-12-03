@@ -204,3 +204,34 @@ def test_starter_plan_seo_task_uses_the_real_tool(client, make_tenant, site):
     assert seo["kind"] == "seo_audit"
     done = client.post(f"{owner.url}/tasks/{seo['id']}/run", headers=owner.headers).json()
     assert done["status"] == "completed" and done["result"]["report"]["score"] < 50
+
+
+def test_report_page_for_completed_audit(client, make_tenant, site):
+    owner = make_tenant("o@example.com")
+    business_id = make_business(client, owner, site + "/")
+    task = client.post(f"{owner.url}/businesses/{business_id}/seo-audit", headers=owner.headers).json()
+    response = client.get(f"{owner.url}/tasks/{task['id']}/report", headers=owner.headers)
+    assert response.status_code == 200 and response.headers["content-type"].startswith("text/html")
+    assert "85/100" in response.text and "My Shop" in response.text
+    assert "default-src 'none'" in response.headers["content-security-policy"]
+
+
+def test_report_page_escapes_text_from_the_audited_site():
+    from app.seo.analyzer import Page, analyze
+    from app.seo.report import render_html
+    evil = ('<html lang="en"><head><title>&lt;script&gt;alert(1)&lt;/script&gt;</title>'
+            '<meta name="description" content="&quot;&gt;&lt;img src=x onerror=alert(2)&gt;"></head>'
+            '<body><h1>&lt;b&gt;hi&lt;/b&gt;</h1></body></html>')
+    report = analyze(Page("https://x.example/", 200, 100, evil, False, False))
+    page = render_html(report, "<i>Shop</i>", "3 December 2026")
+    assert "<script>alert" not in page and "<img src=x" not in page
+    assert "<i>Shop</i>" not in page and "&lt;script&gt;alert(1)" in page
+
+
+def test_report_page_needs_a_completed_audit_and_the_right_org(client, make_tenant):
+    alice, bob = make_tenant("a@example.com"), make_tenant("b@example.com")
+    business_id = make_business(client, alice, "http://10.0.0.1/")  # blocked, so the task fails
+    failed = client.post(f"{alice.url}/businesses/{business_id}/seo-audit", headers=alice.headers).json()
+    assert client.get(f"{alice.url}/tasks/{failed['id']}/report", headers=alice.headers).status_code == 409
+    assert client.get(f"{bob.url}/tasks/{failed['id']}/report", headers=bob.headers).status_code == 404
+    assert client.get(f"{alice.url}/tasks/{failed['id']}/report").status_code in (401, 403)

@@ -62,6 +62,10 @@ audits the business's website address and returns the finished task. The
 report is in `result.report` (score, findings, advice). Use a business whose
 website is a real public site. Limit: 10 audits an hour per client.
 
+`GET /api/v1/organizations/{org_id}/tasks/{task_id}/report` turns a finished
+audit into a printable page for the client (in Swagger press Download, then open
+the .html file in a browser and print it to PDF if needed).
+
 ## Try it (demonstration)
 1. In `/docs`, open `POST /api/v1/auth/register`, press "Try it out", execute.
 2. Copy `access_token`, press **Authorize** (top right), paste it.

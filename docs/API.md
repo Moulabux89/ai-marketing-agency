@@ -24,6 +24,7 @@ Send `Authorization: Bearer <token>` on every non-public request.
 | POST | `/api/v1/organizations/{org_id}/businesses/{business_id}/run-pending` | owner, admin, member |
 | GET | `/api/v1/organizations/{org_id}/tasks` | any member |
 | GET | `/api/v1/organizations/{org_id}/tasks/{task_id}` | any member |
+| GET | `/api/v1/organizations/{org_id}/tasks/{task_id}/report` | any member |
 | POST | `/api/v1/organizations/{org_id}/tasks/{task_id}/run` | owner, admin, member |
 | POST | `/api/v1/organizations/{org_id}/tasks/{task_id}/approve` | owner, admin |
 | POST | `/api/v1/organizations/{org_id}/tasks/{task_id}/reject` | owner, admin |
