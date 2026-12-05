@@ -4,7 +4,8 @@ import os
 # names is wiped, so never point it at real data.
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "sqlite:///./test.db")
 os.environ["SECRET_KEY"] = "test-only-secret-key-not-for-production-use"
-
+os.environ["LLM_CHAIN"] = "mock/mock-free"
+os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
 import pytest
 from fastapi.testclient import TestClient
 

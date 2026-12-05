@@ -5,9 +5,9 @@ Planning is rule-based for now (a fixed starter plan). Letting the AI model
 write the plan comes after real providers are connected.
 """
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.orm import Session
 
 from .agents.registry import AGENTS, run_agent
@@ -33,10 +33,19 @@ STARTER_PLAN = [
 ]
 RUNNABLE = (TaskStatus.PENDING, TaskStatus.APPROVED)
 DEAD_ENDS = (TaskStatus.FAILED, TaskStatus.REJECTED)
+# A task that has been 'running' this long was left behind by a crashed or restarted
+# server (the slowest allowed attempt takes about 5 minutes), so it may run again.
+STALE_AFTER = timedelta(minutes=10)
 
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def claimable():
+    """Tasks that may start now: waiting ones, and ones stuck in 'running' for too long."""
+    return or_(Task.status.in_(RUNNABLE),
+               and_(Task.status == TaskStatus.RUNNING, Task.updated_at < now() - STALE_AFTER))
 
 
 def plan_for_business(db: Session, business: Business) -> list[Task]:
@@ -66,7 +75,7 @@ def run_task(db: Session, org_id: str, task_id: str) -> Task:
     never run the same task twice."""
     claimed = db.execute(
         update(Task)
-        .where(Task.id == task_id, Task.organization_id == org_id, Task.status.in_(RUNNABLE))
+        .where(Task.id == task_id, Task.organization_id == org_id, claimable())
         .values(status=TaskStatus.RUNNING, attempts=Task.attempts + 1, error=None, updated_at=now())
     ).rowcount
     db.commit()
@@ -102,7 +111,7 @@ def run_pending(db: Session, org_id: str, business_id: str, limit: int) -> list[
     Stops early when the AI budget is used up."""
     ids = db.scalars(select(Task.id).where(
         Task.organization_id == org_id, Task.business_id == business_id,
-        Task.status.in_(RUNNABLE)).order_by(Task.priority, Task.created_at, Task.id).limit(limit)).all()
+        claimable()).order_by(Task.priority, Task.created_at, Task.id).limit(limit)).all()
     results = []
     for task_id in ids:
         while True:
