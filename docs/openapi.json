@@ -735,6 +735,73 @@
         }
       }
     },
+    "/api/v1/organizations/{org_id}/businesses/{business_id}/product-descriptions": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Product Descriptions",
+        "description": "Draft descriptions for up to 5 products from the facts you give.\n\nThe result is a DRAFT: it is never published, and a person must check it.\nIf the AI is unavailable the task stays pending; run it again later.",
+        "operationId": "product_descriptions_api_v1_organizations__org_id__businesses__business_id__product_descriptions_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "business_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Business Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductDescriptionsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{org_id}/businesses/{business_id}/run-pending": {
       "post": {
         "tags": [
@@ -1661,6 +1728,48 @@
           "role"
         ],
         "title": "OrganizationOut"
+      },
+      "ProductDescriptionsIn": {
+        "properties": {
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductIn"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Products"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "products"
+        ],
+        "title": "ProductDescriptionsIn"
+      },
+      "ProductIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "details": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Details"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "details"
+        ],
+        "title": "ProductIn"
       },
       "RegisterIn": {
         "properties": {

@@ -32,9 +32,27 @@ AGENTS: dict[str, AgentSpec] = {
 }
 
 
+PRODUCT_RULES = (
+    "You write short product descriptions for an online shop. Use ONLY the facts the owner "
+    "gives for each product. Never invent materials, sizes, colours, origin, prices, "
+    "discounts, delivery promises or reviews. If a fact is missing, leave it out. "
+    "For each product write the product name on its own line, then 2 to 3 plain sentences. "
+    "No hashtags and no emojis.")
+
+
+def run_product_descriptions(task: Task, business: Business, gateway: LlmGateway) -> dict:
+    prompt = f"Shop: {business.name}\n\nProducts and the only facts you may use:\n{task.description}"
+    completion = gateway.complete(PRODUCT_RULES, prompt)
+    return {"text": completion.text, "agent": AGENTS["content"].name, "draft": True,
+            "note": "DRAFT written by a small AI model. A person must check every fact "
+                    "before it is published."}
+
+
 def run_agent(task: Task, business: Business, gateway: LlmGateway) -> dict:
     if task.kind == "seo_audit":  # real work, no AI model needed
         return run_seo_audit(business)
+    if task.kind == "product_descriptions":
+        return run_product_descriptions(task, business, gateway)
     spec = AGENTS[task.agent]
     prompt = (f"{task.title}\n\nBusiness: {business.name}\nWebsite: {business.website_url}\n"
               f"Platform: {business.platform}\nGoals: {business.goals or 'not stated'}\n\n"

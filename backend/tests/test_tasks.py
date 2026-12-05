@@ -257,3 +257,28 @@ def test_task_stuck_in_running_can_be_run_again_but_a_fresh_one_cannot(client, m
     set_running(ceo.STALE_AFTER + timedelta(minutes=1))  # left behind by a crashed server
     response = client.post(f"{owner.url}/tasks/{task_id}/run", headers=owner.headers)
     assert response.status_code == 200 and response.json()["status"] == "completed"
+
+
+def test_product_descriptions_are_a_draft_and_use_the_given_facts(client, shop):
+    owner, business_id = shop
+    body = {"products": [{"name": "Ajrak chaddar", "details": "cotton, 2.5 metres, blue and red"},
+                         {"name": "Wool shawl", "details": "soft wool"}]}
+    response = client.post(f"{owner.url}/businesses/{business_id}/product-descriptions",
+                           json=body, headers=owner.headers)
+    assert response.status_code == 201, response.text
+    task = response.json()
+    assert task["status"] == "completed" and task["kind"] == "product_descriptions"
+    assert task["result"]["draft"] is True and "person must check" in task["result"]["note"]
+    assert "Ajrak chaddar: cotton, 2.5 metres" in task["description"]
+
+
+def test_product_descriptions_reject_bad_input_and_other_orgs(client, shop, make_tenant):
+    owner, business_id = shop
+    url = f"{owner.url}/businesses/{business_id}/product-descriptions"
+    assert client.post(url, json={"products": []}, headers=owner.headers).status_code == 422
+    six = {"products": [{"name": f"p{i}", "details": "x"} for i in range(6)]}
+    assert client.post(url, json=six, headers=owner.headers).status_code == 422
+    other = make_tenant("other@example.com")
+    ok = {"products": [{"name": "a", "details": "b"}]}
+    assert client.post(f"{other.url}/businesses/{business_id}/product-descriptions",
+                       json=ok, headers=other.headers).status_code == 404

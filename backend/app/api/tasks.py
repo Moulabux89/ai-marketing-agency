@@ -63,6 +63,27 @@ def seo_audit(org_id: str, business_id: str, actor: Editor, db: DB):
     return ceo.run_task(db, org_id, task.id)
 
 
+@router.post("/businesses/{business_id}/product-descriptions", status_code=201,
+             response_model=schemas.TaskOut)
+def product_descriptions(org_id: str, business_id: str, data: schemas.ProductDescriptionsIn,
+                         actor: Editor, db: DB):
+    """Draft descriptions for up to 5 products from the facts you give.
+
+    The result is a DRAFT: it is never published, and a person must check it.
+    If the AI is unavailable the task stays pending; run it again later.
+    """
+    _business(db, org_id, business_id)
+    facts = "\n".join(f"- {p.name}: {p.details}" for p in data.products)
+    task = Task(organization_id=org_id, business_id=business_id, agent="content",
+                kind="product_descriptions", title="Product descriptions (draft)",
+                description=facts, priority=2, status=TaskStatus.PENDING, requires_approval=False)
+    db.add(task)
+    audit(db, "product_descriptions.requested", actor.user_id, org_id,
+          business_id=business_id, products=len(data.products))
+    db.commit()
+    return ceo.run_task(db, org_id, task.id)
+
+
 @router.post("/businesses/{business_id}/run-pending", response_model=list[schemas.TaskOut])
 def run_pending(org_id: str, business_id: str, actor: Editor, db: DB,
                 limit: Annotated[int, Query(ge=1, le=50)] = 10):

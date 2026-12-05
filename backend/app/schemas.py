@@ -129,6 +129,15 @@ class TaskOut(Output):
     finished_at: datetime | None
 
 
+class ProductIn(Input):
+    name: Name
+    details: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+class ProductDescriptionsIn(Input):
+    products: Annotated[list[ProductIn], Field(min_length=1, max_length=5)]
+
+
 class UsageLine(BaseModel):
     provider: str
     model: str
