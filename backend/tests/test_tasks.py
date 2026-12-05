@@ -228,3 +228,32 @@ def test_deleting_business_removes_its_tasks(client, shop):
     plan(client, owner, business_id)
     client.delete(f"{owner.url}/businesses/{business_id}", headers=owner.headers)
     assert client.get(f"{owner.url}/tasks", headers=owner.headers).json() == []
+
+
+def test_task_stuck_in_running_can_be_run_again_but_a_fresh_one_cannot(client, make_tenant):
+    from datetime import timedelta
+
+    from sqlalchemy import update
+    from sqlalchemy.orm import Session
+
+    from app import ceo
+    from app.db import get_engine
+    from app.models import Task, TaskStatus
+
+    owner = make_tenant("o@example.com")
+    business_id = client.post(f"{owner.url}/businesses", headers=owner.headers, json={
+        "name": "Shop", "website_url": "https://shop.example.com", "platform": "shopify"}).json()["id"]
+    tasks = client.post(f"{owner.url}/businesses/{business_id}/plan", headers=owner.headers).json()
+    task_id = next(t["id"] for t in tasks if t["agent"] == "content")
+
+    def set_running(age):
+        with Session(get_engine()) as db:
+            db.execute(update(Task).where(Task.id == task_id).values(
+                status=TaskStatus.RUNNING, updated_at=ceo.now() - age))
+            db.commit()
+
+    set_running(timedelta(minutes=2))  # still being worked on: must not start twice
+    assert client.post(f"{owner.url}/tasks/{task_id}/run", headers=owner.headers).status_code == 409
+    set_running(ceo.STALE_AFTER + timedelta(minutes=1))  # left behind by a crashed server
+    response = client.post(f"{owner.url}/tasks/{task_id}/run", headers=owner.headers)
+    assert response.status_code == 200 and response.json()["status"] == "completed"
