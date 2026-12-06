@@ -267,7 +267,7 @@ def test_product_descriptions_are_a_draft_and_use_the_given_facts(client, shop):
                            json=body, headers=owner.headers)
     assert response.status_code == 201, response.text
     task = response.json()
-    assert task["status"] == "completed" and task["kind"] == "product_descriptions"
+    assert task["status"] == "awaiting_review" and task["kind"] == "product_descriptions"
     assert task["result"]["draft"] is True and "person must check" in task["result"]["note"]
     assert "Ajrak chaddar: cotton, 2.5 metres" in task["description"]
 
@@ -282,3 +282,66 @@ def test_product_descriptions_reject_bad_input_and_other_orgs(client, shop, make
     ok = {"products": [{"name": "a", "details": "b"}]}
     assert client.post(f"{other.url}/businesses/{business_id}/product-descriptions",
                        json=ok, headers=other.headers).status_code == 404
+
+
+def test_social_calendar_is_a_draft_with_defaults(client, shop):
+    owner, business_id = shop
+    url = f"{owner.url}/businesses/{business_id}/social-calendar"
+    response = client.post(url, json={}, headers=owner.headers)
+    assert response.status_code == 201, response.text
+    task = response.json()
+    assert task["status"] == "awaiting_review" and task["kind"] == "social_calendar"
+    assert task["result"]["draft"] is True and "Nothing is posted" in task["result"]["note"]
+    assert "Plan 7 days" in task["description"]
+    given = client.post(url, json={"days": 3, "platform": "instagram",
+                                   "topics": ["Ajrak chaddar, cotton"]}, headers=owner.headers)
+    assert "Plan 3 days" in given.json()["description"]
+    assert "Ajrak chaddar, cotton" in given.json()["description"]
+
+
+def test_social_calendar_rejects_bad_input_and_other_orgs(client, shop, make_tenant):
+    owner, business_id = shop
+    url = f"{owner.url}/businesses/{business_id}/social-calendar"
+    for bad in ({"days": 0}, {"days": 15}, {"platform": "tiktok"},
+                {"topics": ["x"] * 6}, {"extra": 1}):
+        assert client.post(url, json=bad, headers=owner.headers).status_code == 422
+    other = make_tenant("other@example.com")
+    assert client.post(f"{other.url}/businesses/{business_id}/social-calendar",
+                       json={}, headers=other.headers).status_code == 404
+
+
+def _draft(client, owner, business_id):
+    return client.post(f"{owner.url}/businesses/{business_id}/social-calendar",
+                       json={}, headers=owner.headers).json()
+
+
+def test_draft_needs_final_approval_and_is_never_run_again(client, shop):
+    owner, business_id = shop
+    task = _draft(client, owner, business_id)
+    assert task["status"] == "awaiting_review" and task["finished_at"] is None
+    ran = client.post(f"{owner.url}/businesses/{business_id}/run-pending", headers=owner.headers)
+    assert task["id"] not in [t["id"] for t in ran.json()]  # a draft is not run again
+    assert client.post(f"{owner.url}/tasks/{task['id']}/run", headers=owner.headers).status_code == 409
+    approved = client.post(f"{owner.url}/tasks/{task['id']}/approve", headers=owner.headers)
+    assert approved.status_code == 200 and approved.json()["status"] == "completed"
+    assert approved.json()["finished_at"] is not None
+    again = client.post(f"{owner.url}/tasks/{task['id']}/approve", headers=owner.headers)
+    assert again.status_code == 409
+
+
+def test_draft_can_be_rejected_and_only_a_manager_decides(client, shop, make_tenant):
+    owner, business_id = shop
+    task = _draft(client, owner, business_id)
+    other = make_tenant("other@example.com")
+    assert client.post(f"{other.url}/tasks/{task['id']}/reject", headers=other.headers).status_code == 404
+    rejected = client.post(f"{owner.url}/tasks/{task['id']}/reject", headers=owner.headers)
+    assert rejected.status_code == 200 and rejected.json()["status"] == "rejected"
+
+
+def test_trim_days_keeps_only_the_days_asked_for():
+    from app.agents.registry import trim_days
+    text = "Day 1:\nA\n\nDay 2:\nB\n\nDay 3:\nC\n\nDay 4:\nD\n\nDay 10:\nE"
+    assert trim_days(text, 3).endswith("C")
+    assert "Day 4" not in trim_days(text, 3)
+    assert trim_days(text, 10) == text
+    assert trim_days("No days here", 3) == "No days here"

@@ -68,7 +68,7 @@ class OllamaProvider:
     def complete(self, model: str, system: str, prompt: str) -> Completion:
         settings = get_settings()
         body = {"model": model, "stream": False,
-                "options": {"num_predict": settings.ollama_max_output_tokens},
+                "options": {"num_predict": settings.ollama_max_output_tokens, "temperature": 0.2},
                 "messages": [{"role": "system", "content": system},
                              {"role": "user", "content": prompt}]}
         try:

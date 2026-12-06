@@ -32,6 +32,8 @@ STARTER_PLAN = [
     ("growth", "Review the plan against the goals", "Check the plan supports the stated goals.", 3, None),
 ]
 RUNNABLE = (TaskStatus.PENDING, TaskStatus.APPROVED)
+# Tasks whose result is a draft: a person must approve it before it counts as final.
+REVIEW_KINDS = ("product_descriptions", "social_calendar")
 DEAD_ENDS = (TaskStatus.FAILED, TaskStatus.REJECTED)
 # A task that has been 'running' this long was left behind by a crashed or restarted
 # server (the slowest allowed attempt takes about 5 minutes), so it may run again.
@@ -100,7 +102,11 @@ def run_task(db: Session, org_id: str, task_id: str) -> Task:
         log.exception("Task %s crashed", task_id)
         task.status, task.error, task.finished_at = TaskStatus.FAILED, "Internal error", now()
     else:
-        task.status, task.result, task.finished_at = TaskStatus.COMPLETED, result, now()
+        task.result = result
+        if task.kind in REVIEW_KINDS:
+            task.status = TaskStatus.AWAITING_REVIEW
+        else:
+            task.status, task.finished_at = TaskStatus.COMPLETED, now()
     task.updated_at = now()
     db.commit()
     return task

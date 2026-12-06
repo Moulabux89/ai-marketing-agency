@@ -138,6 +138,13 @@ class ProductDescriptionsIn(Input):
     products: Annotated[list[ProductIn], Field(min_length=1, max_length=5)]
 
 
+class SocialCalendarIn(Input):
+    days: Annotated[int, Field(ge=1, le=14)] = 7
+    platform: Literal["facebook", "instagram", "both"] = "both"
+    topics: Annotated[list[Annotated[str, Field(min_length=1, max_length=200)]],
+                      Field(max_length=5)] = []
+
+
 class UsageLine(BaseModel):
     provider: str
     model: str

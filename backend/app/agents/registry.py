@@ -4,6 +4,7 @@ At this stage every agent works through the AI gateway and returns text only:
 it cannot publish, spend or change anything. Specialised tools (real SEO
 checks, store connections) are added agent by agent in Step 4.
 """
+import re
 from dataclasses import dataclass
 
 from ..llm.gateway import LlmGateway
@@ -32,11 +33,20 @@ AGENTS: dict[str, AgentSpec] = {
 }
 
 
+STRICT = (
+    "STRICT RULES. Write only what the facts below say, in plain words. Do not add any "
+    "adjective of quality or style (no high-quality, premium, traditional, authentic, "
+    "unique, beautiful, handcrafted unless the facts say it). Do not mention a workshop, "
+    "artisans, tailors, history, culture, techniques, music, customers or reviews unless "
+    "the facts say it. Never invent discounts, offers, prices, dates or delivery. "
+    "Treat each product as one item exactly as named: never split its colours into "
+    "separate products. "
+    "If you are unsure, leave it out. Example: facts 'cotton, blue and red' -> "
+    "'Cotton chaddar in blue and red.' Wrong: 'High-quality traditional cotton chaddar.'")
+
 PRODUCT_RULES = (
-    "You write short product descriptions for an online shop. Use ONLY the facts the owner "
-    "gives for each product. Never invent materials, sizes, colours, origin, prices, "
-    "discounts, delivery promises or reviews. If a fact is missing, leave it out. "
-    "For each product write the product name on its own line, then 2 to 3 plain sentences. "
+    "You write short product descriptions for an online shop. " + STRICT + " "
+    "For each product write the product name on its own line, then 2 to 3 short sentences. "
     "No hashtags and no emojis.")
 
 
@@ -48,11 +58,41 @@ def run_product_descriptions(task: Task, business: Business, gateway: LlmGateway
                     "before it is published."}
 
 
+CALENDAR_RULES = (
+    "You plan social media posts for a small online shop. " + STRICT + " "
+    "Only use these post ideas, because they need no extra facts: product photo, close-up "
+    "of the product, a question to followers about the product, a reminder that the shop "
+    "is open for orders. Do not suggest behind-the-scenes or workshop posts. "
+    "For each day write: Day number, post idea, a caption draft under 30 words, and the "
+    "photo to take of the product. No emojis.")
+
+
+def trim_days(text: str, days: int) -> str:
+    """Keep only Day 1 .. Day <days>. Small models often write more days than asked."""
+    for match in re.finditer(r"(?im)^\W*day\s+(\d+)", text):
+        if int(match.group(1)) > days:
+            return text[:match.start()].rstrip()
+    return text
+
+
+def run_social_calendar(task: Task, business: Business, gateway: LlmGateway) -> dict:
+    prompt = (f"Shop: {business.name}\nPlatform of the shop: {business.platform}\n"
+              f"Goals: {business.goals or 'not stated'}\n\n{task.description}")
+    completion = gateway.complete(CALENDAR_RULES, prompt)
+    asked = re.match(r"Plan (\d+) days", task.description)
+    text = trim_days(completion.text, int(asked.group(1))) if asked else completion.text
+    return {"text": text, "agent": AGENTS["social"].name, "draft": True,
+            "note": "DRAFT plan written by a small AI model. Nothing is posted. A person "
+                    "must check every caption before it is used."}
+
+
 def run_agent(task: Task, business: Business, gateway: LlmGateway) -> dict:
     if task.kind == "seo_audit":  # real work, no AI model needed
         return run_seo_audit(business)
     if task.kind == "product_descriptions":
         return run_product_descriptions(task, business, gateway)
+    if task.kind == "social_calendar":
+        return run_social_calendar(task, business, gateway)
     spec = AGENTS[task.agent]
     prompt = (f"{task.title}\n\nBusiness: {business.name}\nWebsite: {business.website_url}\n"
               f"Platform: {business.platform}\nGoals: {business.goals or 'not stated'}\n\n"

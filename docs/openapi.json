@@ -741,7 +741,7 @@
           "tasks"
         ],
         "summary": "Product Descriptions",
-        "description": "Draft descriptions for up to 5 products from the facts you give.\n\nThe result is a DRAFT: it is never published, and a person must check it.\nIf the AI is unavailable the task stays pending; run it again later.",
+        "description": "Draft descriptions for up to 5 products from the facts you give.\n\nThe result is a DRAFT: it is never published. The task waits in 'awaiting_review'\nuntil an owner or admin approves it (POST /tasks/{id}/approve) or rejects it.\nIf the AI is unavailable the task stays pending; run it again later.",
         "operationId": "product_descriptions_api_v1_organizations__org_id__businesses__business_id__product_descriptions_post",
         "security": [
           {
@@ -774,6 +774,73 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ProductDescriptionsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/businesses/{business_id}/social-calendar": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Social Calendar",
+        "description": "Draft a posting plan for 1 to 14 days. Nothing is ever posted.\n\nYou may give up to 5 topics (real facts about your products or shop). The plan\nis a DRAFT: it waits in 'awaiting_review' until an owner or admin approves it.",
+        "operationId": "social_calendar_api_v1_organizations__org_id__businesses__business_id__social_calendar_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "business_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Business Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialCalendarIn"
               }
             }
           }
@@ -1816,6 +1883,41 @@
         ],
         "title": "Role"
       },
+      "SocialCalendarIn": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "maximum": 14.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "default": 7
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "facebook",
+              "instagram",
+              "both"
+            ],
+            "title": "Platform",
+            "default": "both"
+          },
+          "topics": {
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Topics",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SocialCalendarIn"
+      },
       "TaskOut": {
         "properties": {
           "id": {
@@ -1933,6 +2035,7 @@
         "type": "string",
         "enum": [
           "awaiting_approval",
+          "awaiting_review",
           "approved",
           "rejected",
           "pending",

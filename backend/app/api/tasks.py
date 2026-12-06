@@ -69,7 +69,8 @@ def product_descriptions(org_id: str, business_id: str, data: schemas.ProductDes
                          actor: Editor, db: DB):
     """Draft descriptions for up to 5 products from the facts you give.
 
-    The result is a DRAFT: it is never published, and a person must check it.
+    The result is a DRAFT: it is never published. The task waits in 'awaiting_review'
+    until an owner or admin approves it (POST /tasks/{id}/approve) or rejects it.
     If the AI is unavailable the task stays pending; run it again later.
     """
     _business(db, org_id, business_id)
@@ -80,6 +81,31 @@ def product_descriptions(org_id: str, business_id: str, data: schemas.ProductDes
     db.add(task)
     audit(db, "product_descriptions.requested", actor.user_id, org_id,
           business_id=business_id, products=len(data.products))
+    db.commit()
+    return ceo.run_task(db, org_id, task.id)
+
+
+@router.post("/businesses/{business_id}/social-calendar", status_code=201,
+             response_model=schemas.TaskOut)
+def social_calendar(org_id: str, business_id: str, data: schemas.SocialCalendarIn,
+                    actor: Editor, db: DB):
+    """Draft a posting plan for 1 to 14 days. Nothing is ever posted.
+
+    You may give up to 5 topics (real facts about your products or shop). The plan
+    is a DRAFT: it waits in 'awaiting_review' until an owner or admin approves it.
+    """
+    _business(db, org_id, business_id)
+    lines = [f"Plan {data.days} days of posts for: {data.platform}."]
+    if data.topics:
+        lines.append("Topics and facts you may use:")
+        lines += [f"- {t}" for t in data.topics]
+    task = Task(organization_id=org_id, business_id=business_id, agent="social",
+                kind="social_calendar", title=f"Social calendar, {data.days} days (draft)",
+                description="\n".join(lines), priority=3, status=TaskStatus.PENDING,
+                requires_approval=False)
+    db.add(task)
+    audit(db, "social_calendar.requested", actor.user_id, org_id,
+          business_id=business_id, days=data.days)
     db.commit()
     return ceo.run_task(db, org_id, task.id)
 
@@ -144,29 +170,43 @@ def run_task(org_id: str, task_id: str, actor: Editor, db: DB):
     return task
 
 
-def _decide(db: Session, org_id: str, task_id: str, actor_id: str, decision: TaskStatus):
-    _task(db, org_id, task_id)
+def _decide(db: Session, org_id: str, task_id: str, actor_id: str, approve: bool):
+    """Approve or reject a task.
+
+    A task waiting for approval BEFORE it runs becomes approved (or rejected).
+    A finished draft waiting for review becomes completed (final) or rejected.
+    """
+    task = _task(db, org_id, task_id)
+    before = task.status
+    if before == TaskStatus.AWAITING_APPROVAL:
+        after = TaskStatus.APPROVED if approve else TaskStatus.REJECTED
+    elif before == TaskStatus.AWAITING_REVIEW:
+        after = TaskStatus.COMPLETED if approve else TaskStatus.REJECTED
+    else:
+        raise HTTPException(409, f"Task is '{before}', not awaiting approval")
+    values = {"status": after, "approved_by": actor_id, "updated_at": ceo.now()}
+    if before == TaskStatus.AWAITING_REVIEW:
+        values["finished_at"] = ceo.now()
     changed = db.execute(update(Task).where(
-        Task.id == task_id, Task.organization_id == org_id,
-        Task.status == TaskStatus.AWAITING_APPROVAL
-    ).values(status=decision, approved_by=actor_id, updated_at=ceo.now())).rowcount
+        Task.id == task_id, Task.organization_id == org_id, Task.status == before
+    ).values(**values)).rowcount
     if not changed:
         db.rollback()
         current = _task(db, org_id, task_id).status
         raise HTTPException(409, f"Task is '{current}', not awaiting approval")
-    audit(db, f"task.{decision.value}", actor_id, org_id, task_id=task_id)
+    audit(db, "task.approved" if approve else "task.rejected", actor_id, org_id, task_id=task_id)
     db.commit()
     return _task(db, org_id, task_id)
 
 
 @router.post("/tasks/{task_id}/approve", response_model=schemas.TaskOut)
 def approve(org_id: str, task_id: str, actor: Manager, db: DB):
-    return _decide(db, org_id, task_id, actor.user_id, TaskStatus.APPROVED)
+    return _decide(db, org_id, task_id, actor.user_id, True)
 
 
 @router.post("/tasks/{task_id}/reject", response_model=schemas.TaskOut)
 def reject(org_id: str, task_id: str, actor: Manager, db: DB):
-    return _decide(db, org_id, task_id, actor.user_id, TaskStatus.REJECTED)
+    return _decide(db, org_id, task_id, actor.user_id, False)
 
 
 @router.get("/ai-usage", response_model=schemas.UsageOut)

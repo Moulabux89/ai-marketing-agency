@@ -30,6 +30,7 @@ class Role(StrEnum):
 
 class TaskStatus(StrEnum):
     AWAITING_APPROVAL = "awaiting_approval"
+    AWAITING_REVIEW = "awaiting_review"  # a draft is ready; a person must approve it
     APPROVED = "approved"
     REJECTED = "rejected"
     PENDING = "pending"
