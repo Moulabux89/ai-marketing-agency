@@ -20,7 +20,9 @@
   rare DNS-swap attack one read-only request could still reach a private address (the answer is
   discarded). Running the server in a network without access to internal systems closes this fully
 - The audit identifies itself as AIMarketingAgencyBot and does not read robots.txt rules for the
-  page itself, because the site owner asked for the audit. Do not use it on sites you do not manage (do not host publicly yet)
+  page itself. It reads one public page per audit, like a browser would. The competitor comparison
+  reads one public page of each competitor the same way. Do not use it on sites you have no right to
+  read, and do not host this service publicly yet
 - No rate limit on registration or per address across many emails
 - Rate limit is per process and resets on restart; behind a proxy it needs
   trusted forwarded-address settings

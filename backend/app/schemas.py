@@ -145,6 +145,10 @@ class SocialCalendarIn(Input):
                       Field(max_length=5)] = []
 
 
+class CompetitorCompareIn(Input):
+    competitor_urls: Annotated[list[Url], Field(min_length=1, max_length=3)]
+
+
 class UsageLine(BaseModel):
     provider: str
     model: str

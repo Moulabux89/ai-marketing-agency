@@ -345,3 +345,46 @@ def test_trim_days_keeps_only_the_days_asked_for():
     assert "Day 4" not in trim_days(text, 3)
     assert trim_days(text, 10) == text
     assert trim_days("No days here", 3) == "No days here"
+
+
+def test_competitor_compare_uses_real_checks_and_waits_for_approval(client, shop, monkeypatch):
+    import app.agents.tools as tools
+    from app.seo.fetcher import BlockedUrl, FetchError
+    scores = {"https://shop.example.com/": 70, "https://rival.example.com/": 85}
+
+    def fake(url):
+        if "private" in url:
+            raise BlockedUrl("blocked")
+        if "down" in url:
+            raise FetchError("The website took too long to answer")
+        return {"url": url, "score": scores.get(url, 60), "counts": {"high": 1},
+                "data": {"title": "A fine shop title here", "meta_description": "x", "h1": ["a"],
+                         "words": 300, "images": 3, "images_without_alt": 1}, "response_ms": 120}
+    monkeypatch.setattr(tools, "audit_site", fake)
+    owner, business_id = shop
+    url = f"{owner.url}/businesses/{business_id}/competitor-compare"
+    body = {"competitor_urls": ["https://rival.example.com/", "https://private.example.com/",
+                                "https://down.example.com/"]}
+    response = client.post(url, json=body, headers=owner.headers)
+    assert response.status_code == 201, response.text
+    task = response.json()
+    assert task["status"] == "awaiting_review" and task["kind"] == "competitor_compare"
+    rows = task["result"]["rows"]
+    assert rows[0]["who"] == "Your site" and rows[0]["score"] == 70
+    assert rows[1]["score"] == 85 and rows[1]["error"] is None
+    assert rows[2]["error"] == "blocked" and "too long" in rows[3]["error"]
+    assert "higher than yours by 15" in task["result"]["text"]
+    approved = client.post(f"{owner.url}/tasks/{task['id']}/approve", headers=owner.headers)
+    assert approved.json()["status"] == "completed"
+
+
+def test_competitor_compare_rejects_bad_input_and_other_orgs(client, shop, make_tenant):
+    owner, business_id = shop
+    url = f"{owner.url}/businesses/{business_id}/competitor-compare"
+    for bad in ({}, {"competitor_urls": []}, {"competitor_urls": ["not a url"]},
+                {"competitor_urls": ["https://a.example.com"] * 4}):
+        assert client.post(url, json=bad, headers=owner.headers).status_code == 422
+    other = make_tenant("other@example.com")
+    ok = {"competitor_urls": ["https://a.example.com"]}
+    assert client.post(f"{other.url}/businesses/{business_id}/competitor-compare",
+                       json=ok, headers=other.headers).status_code == 404

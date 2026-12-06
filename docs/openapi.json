@@ -869,6 +869,73 @@
         }
       }
     },
+    "/api/v1/organizations/{org_id}/businesses/{business_id}/competitor-compare": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Competitor Compare",
+        "description": "Compare the business's page with 1 to 3 competitor pages, using real page checks.\n\nNeeds no AI model. The comparison waits in 'awaiting_review' until an owner or admin\napproves it. Each page counts as one audit toward the hourly audit limit.",
+        "operationId": "competitor_compare_api_v1_organizations__org_id__businesses__business_id__competitor_compare_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "business_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Business Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompetitorCompareIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{org_id}/businesses/{business_id}/run-pending": {
       "post": {
         "tags": [
@@ -1662,6 +1729,28 @@
         "additionalProperties": false,
         "type": "object",
         "title": "BusinessUpdate"
+      },
+      "CompetitorCompareIn": {
+        "properties": {
+          "competitor_urls": {
+            "items": {
+              "type": "string",
+              "maxLength": 2000,
+              "minLength": 1,
+              "format": "uri"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Competitor Urls"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "competitor_urls"
+        ],
+        "title": "CompetitorCompareIn"
       },
       "HTTPValidationError": {
         "properties": {

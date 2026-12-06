@@ -110,6 +110,32 @@ def social_calendar(org_id: str, business_id: str, data: schemas.SocialCalendarI
     return ceo.run_task(db, org_id, task.id)
 
 
+@router.post("/businesses/{business_id}/competitor-compare", status_code=201,
+             response_model=schemas.TaskOut)
+def competitor_compare(org_id: str, business_id: str, data: schemas.CompetitorCompareIn,
+                       actor: Editor, db: DB):
+    """Compare the business's page with 1 to 3 competitor pages, using real page checks.
+
+    Needs no AI model. The comparison waits in 'awaiting_review' until an owner or admin
+    approves it. Each page counts as one audit toward the hourly audit limit.
+    """
+    _business(db, org_id, business_id)
+    urls = list(dict.fromkeys(str(u) for u in data.competitor_urls))
+    for _ in range(len(urls) + 1):
+        if not seo_limiter.allow(f"seo:{org_id}", 10, 3600):
+            raise HTTPException(429, "Too many audits. Please try again in an hour.",
+                                {"Retry-After": "3600"})
+    task = Task(organization_id=org_id, business_id=business_id, agent="competitor",
+                kind="competitor_compare", title="Competitor comparison (draft)",
+                description="Competitor pages to compare:\n" + "\n".join(f"- {u}" for u in urls),
+                priority=3, status=TaskStatus.PENDING, requires_approval=False)
+    db.add(task)
+    audit(db, "competitor_compare.requested", actor.user_id, org_id,
+          business_id=business_id, competitors=len(urls))
+    db.commit()
+    return ceo.run_task(db, org_id, task.id)
+
+
 @router.post("/businesses/{business_id}/run-pending", response_model=list[schemas.TaskOut])
 def run_pending(org_id: str, business_id: str, actor: Editor, db: DB,
                 limit: Annotated[int, Query(ge=1, le=50)] = 10):

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from ..llm.gateway import LlmGateway
 from ..models import Business, Task
-from .tools import run_seo_audit
+from .tools import run_competitor_compare, run_seo_audit
 
 
 @dataclass(frozen=True)
@@ -89,6 +89,9 @@ def run_social_calendar(task: Task, business: Business, gateway: LlmGateway) -> 
 def run_agent(task: Task, business: Business, gateway: LlmGateway) -> dict:
     if task.kind == "seo_audit":  # real work, no AI model needed
         return run_seo_audit(business)
+    if task.kind == "competitor_compare":  # real page checks, no AI model needed
+        urls = [line[2:].strip() for line in task.description.splitlines() if line.startswith("- ")]
+        return run_competitor_compare(business, urls)
     if task.kind == "product_descriptions":
         return run_product_descriptions(task, business, gateway)
     if task.kind == "social_calendar":

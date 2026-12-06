@@ -13,7 +13,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-USER_AGENT = "AIMarketingAgencyBot/0.1 (website audit requested by the site owner)"
+USER_AGENT = "AIMarketingAgencyBot/0.1 (reads one public page for an SEO check)"
 ALLOWED_PORTS = {80, 443}  # tests add their local server's port here
 MAX_BYTES = 1_000_000
 TIMEOUT_SECONDS = 10
