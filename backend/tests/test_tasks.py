@@ -419,3 +419,30 @@ def test_ads_proposal_rejects_bad_input_and_other_orgs(client, shop, make_tenant
     other = make_tenant("other@example.com")
     assert client.post(f"{other.url}/businesses/{business_id}/ads-proposal",
                        json=good, headers=other.headers).status_code == 404
+
+
+def test_find_flags_only_reports_words_the_owner_did_not_give():
+    from app.agents.registry import find_flags
+    text = "A unique cotton chaddar. Handcrafted in our workshop. Premium quality, 100% cotton."
+    assert find_flags(text, "cotton, blue and red") == ["unique", "premium", "handcrafted",
+                                                         "workshop", "100%"]
+    assert find_flags(text, "Handcrafted cotton, unique design") == ["premium", "workshop", "100%"]
+    assert find_flags("Cotton chaddar in blue and red.", "cotton") == []
+    assert find_flags("The uniqueness of salesmanship", "") == []  # whole words only
+
+
+def test_drafts_carry_flags_for_the_reviewer(client, shop, provider, chain):
+    class Wordy:
+        def complete(self, model, system, prompt):
+            return Completion("A unique and traditional cotton chaddar.", 10, 10)
+    provider("wordy", Wordy())
+    chain("wordy/m")
+    owner, business_id = shop
+    response = client.post(f"{owner.url}/businesses/{business_id}/product-descriptions",
+                           json={"products": [{"name": "Chaddar", "details": "cotton, traditional"}]},
+                           headers=owner.headers)
+    assert response.status_code == 201, response.text
+    assert response.json()["result"]["flags"] == ["unique"]  # "traditional" was given by the owner
+    ok = client.post(f"{owner.url}/businesses/{business_id}/social-calendar", json={},
+                     headers=owner.headers).json()
+    assert ok["result"]["flags"] == ["unique", "traditional"]
