@@ -149,6 +149,15 @@ class CompetitorCompareIn(Input):
     competitor_urls: Annotated[list[Url], Field(min_length=1, max_length=3)]
 
 
+class AdsProposalIn(Input):
+    platform: Literal["facebook", "instagram", "google"]
+    monthly_budget: Annotated[int, Field(ge=1, le=10_000_000)]
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Za-z]{3}$", to_upper=True)]
+    goal: Annotated[str, Field(max_length=300)] = ""
+    topics: Annotated[list[Annotated[str, Field(min_length=1, max_length=200)]],
+                      Field(max_length=5)] = []
+
+
 class UsageLine(BaseModel):
     provider: str
     model: str

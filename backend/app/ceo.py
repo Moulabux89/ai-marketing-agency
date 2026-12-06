@@ -33,7 +33,8 @@ STARTER_PLAN = [
 ]
 RUNNABLE = (TaskStatus.PENDING, TaskStatus.APPROVED)
 # Tasks whose result is a draft: a person must approve it before it counts as final.
-REVIEW_KINDS = ("product_descriptions", "social_calendar", "competitor_compare")
+REVIEW_KINDS = ("product_descriptions", "social_calendar", "competitor_compare",
+                "ads_proposal")
 DEAD_ENDS = (TaskStatus.FAILED, TaskStatus.REJECTED)
 # A task that has been 'running' this long was left behind by a crashed or restarted
 # server (the slowest allowed attempt takes about 5 minutes), so it may run again.

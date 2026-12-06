@@ -388,3 +388,34 @@ def test_competitor_compare_rejects_bad_input_and_other_orgs(client, shop, make_
     ok = {"competitor_urls": ["https://a.example.com"]}
     assert client.post(f"{other.url}/businesses/{business_id}/competitor-compare",
                        json=ok, headers=other.headers).status_code == 404
+
+
+def test_ads_proposal_is_a_draft_that_spends_nothing(client, shop):
+    owner, business_id = shop
+    url = f"{owner.url}/businesses/{business_id}/ads-proposal"
+    body = {"platform": "instagram", "monthly_budget": 3000, "currency": "pkr",
+            "goal": "more orders", "topics": ["Ajrak chaddar, cotton"]}
+    response = client.post(url, json=body, headers=owner.headers)
+    assert response.status_code == 201, response.text
+    task = response.json()
+    assert task["status"] == "awaiting_review" and task["kind"] == "ads_proposal"
+    assert task["result"]["draft"] is True and task["result"]["spends_money"] is False
+    assert "Nothing is spent or launched" in task["result"]["note"]
+    assert "3000 PKR (about 100.0 PKR per day)" in task["description"]
+    approved = client.post(f"{owner.url}/tasks/{task['id']}/approve", headers=owner.headers)
+    assert approved.json()["status"] == "completed"
+    assert approved.json()["result"]["spends_money"] is False
+
+
+def test_ads_proposal_rejects_bad_input_and_other_orgs(client, shop, make_tenant):
+    owner, business_id = shop
+    url = f"{owner.url}/businesses/{business_id}/ads-proposal"
+    good = {"platform": "facebook", "monthly_budget": 1000, "currency": "USD"}
+    for bad in ({}, {**good, "platform": "tiktok"}, {**good, "monthly_budget": 0},
+                {**good, "monthly_budget": -5}, {**good, "currency": "RUPEES"},
+                {key: value for key, value in good.items() if key != "currency"},
+                {**good, "topics": ["x"] * 6}, {**good, "extra": 1}):
+        assert client.post(url, json=bad, headers=owner.headers).status_code == 422
+    other = make_tenant("other@example.com")
+    assert client.post(f"{other.url}/businesses/{business_id}/ads-proposal",
+                       json=good, headers=other.headers).status_code == 404

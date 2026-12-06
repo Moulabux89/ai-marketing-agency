@@ -136,6 +136,36 @@ def competitor_compare(org_id: str, business_id: str, data: schemas.CompetitorCo
     return ceo.run_task(db, org_id, task.id)
 
 
+@router.post("/businesses/{business_id}/ads-proposal", status_code=201,
+             response_model=schemas.TaskOut)
+def ads_proposal(org_id: str, business_id: str, data: schemas.AdsProposalIn,
+                 actor: Editor, db: DB):
+    """Draft an advertising proposal. It never spends money or launches anything.
+
+    The proposal waits in 'awaiting_review' until an owner or admin approves it.
+    Even when approved, nothing is launched: there is no ad account connection yet.
+    """
+    _business(db, org_id, business_id)
+    daily = round(data.monthly_budget / 30, 2)
+    lines = [f"Platform: {data.platform}",
+             f"Monthly budget: {data.monthly_budget} {data.currency} "
+             f"(about {daily} {data.currency} per day)"]
+    if data.goal:
+        lines.append(f"Goal: {data.goal}")
+    if data.topics:
+        lines.append("Products and facts you may use:")
+        lines += [f"- {t}" for t in data.topics]
+    task = Task(organization_id=org_id, business_id=business_id, agent="ads",
+                kind="ads_proposal", title=f"Ads proposal, {data.platform} (draft)",
+                description="\n".join(lines), priority=3, status=TaskStatus.PENDING,
+                requires_approval=False)
+    db.add(task)
+    audit(db, "ads_proposal.requested", actor.user_id, org_id, business_id=business_id,
+          platform=data.platform, monthly_budget=data.monthly_budget)
+    db.commit()
+    return ceo.run_task(db, org_id, task.id)
+
+
 @router.post("/businesses/{business_id}/run-pending", response_model=list[schemas.TaskOut])
 def run_pending(org_id: str, business_id: str, actor: Editor, db: DB,
                 limit: Annotated[int, Query(ge=1, le=50)] = 10):

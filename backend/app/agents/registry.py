@@ -86,6 +86,28 @@ def run_social_calendar(task: Task, business: Business, gateway: LlmGateway) -> 
                     "must check every caption before it is used."}
 
 
+ADS_RULES = (
+    "You draft an advertising PROPOSAL for a small online shop. Nothing will be launched or "
+    "paid. " + STRICT + " "
+    "Never predict results: no expected clicks, sales, reach, cost per click, return or "
+    "growth. Never state audience sizes or statistics. Use the budget numbers exactly as "
+    "given and do not calculate new ones. Write these parts: 1 Campaign goal, 2 Who to "
+    "show the ad to (only from the facts given), 3 Two ad ideas with a short text each, "
+    "4 What to measure after one week (for example clicks and orders), 5 Questions the "
+    "owner must answer before any money is spent. Plain words, no emojis.")
+
+
+def run_ads_proposal(task: Task, business: Business, gateway: LlmGateway) -> dict:
+    prompt = (f"Shop: {business.name}\nWebsite: {business.website_url}\n"
+              f"Platform of the shop: {business.platform}\n\n{task.description}")
+    completion = gateway.complete(ADS_RULES, prompt)
+    return {"text": completion.text, "agent": AGENTS["ads"].name, "draft": True,
+            "spends_money": False,
+            "note": "PROPOSAL only. Nothing is spent or launched. It is written by a small AI "
+                    "model, so a person must check it and approve it before any money is "
+                    "spent anywhere."}
+
+
 def run_agent(task: Task, business: Business, gateway: LlmGateway) -> dict:
     if task.kind == "seo_audit":  # real work, no AI model needed
         return run_seo_audit(business)
@@ -94,6 +116,8 @@ def run_agent(task: Task, business: Business, gateway: LlmGateway) -> dict:
         return run_competitor_compare(business, urls)
     if task.kind == "product_descriptions":
         return run_product_descriptions(task, business, gateway)
+    if task.kind == "ads_proposal":
+        return run_ads_proposal(task, business, gateway)
     if task.kind == "social_calendar":
         return run_social_calendar(task, business, gateway)
     spec = AGENTS[task.agent]
