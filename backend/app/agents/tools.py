@@ -2,6 +2,7 @@
 from ..models import Business
 from ..seo.analyzer import summarize
 from ..seo.audit import audit_site
+from ..seo.site_audit import audit_pages, summarize_site
 from ..seo.fetcher import BlockedUrl, FetchError
 
 
@@ -50,3 +51,9 @@ def run_competitor_compare(business: Business, urls: list[str]) -> dict:
     return {"text": "\n".join(lines), "agent": "Competitor Research", "rows": rows,
             "draft": True, "note": "Real page checks, not AI guesses. A person must still "
                                    "review and approve this comparison."}
+
+
+def run_site_audit(business: Business, max_pages: int) -> dict:
+    """Audit the home page and other pages of the client's site. No AI model needed."""
+    result = audit_pages(business.website_url, max_pages)
+    return {"text": summarize_site(result), "agent": "SEO Manager", "site_report": result}

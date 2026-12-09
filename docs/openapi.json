@@ -1003,6 +1003,73 @@
         }
       }
     },
+    "/api/v1/organizations/{org_id}/businesses/{business_id}/seo-site-audit": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Seo Site Audit",
+        "description": "Audit the home page and up to 9 more pages of the site (product pages first).\n\nNeeds no AI model. Can take up to a minute for 10 pages. A site that cannot be\nreached leaves the task pending; a private or internal address fails at once.",
+        "operationId": "seo_site_audit_api_v1_organizations__org_id__businesses__business_id__seo_site_audit_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "business_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Business Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteAuditIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{org_id}/businesses/{business_id}/run-pending": {
       "post": {
         "tags": [
@@ -2087,6 +2154,20 @@
           "viewer"
         ],
         "title": "Role"
+      },
+      "SiteAuditIn": {
+        "properties": {
+          "max_pages": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 2.0,
+            "title": "Max Pages",
+            "default": 5
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SiteAuditIn"
       },
       "SocialCalendarIn": {
         "properties": {

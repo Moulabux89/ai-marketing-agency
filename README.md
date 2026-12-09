@@ -21,6 +21,7 @@ content is produced yet. No integrations or dashboard have been built.
 - **Approvals:** the ad-proposal task cannot run until an owner or admin approves it
 - **AI gateway:** token counting, cost per call, monthly budget per client,
   fallback to the next model, easy to add real providers (see `backend/app/llm/`)
+- **Whole-site SEO audit (real):** audits the home page plus up to 9 more pages found on it or in its sitemap (product pages first), with a score per page, the problems that repeat, and a printable report page. No AI model needed. It checks basic on-page SEO only.
 - **SEO audit (real):** fetches the business's website and reports title, description, headings, image alt text, mobile tag, HTTPS, speed, robots.txt and sitemap with a score and plain-language advice. No AI model needed. Protected against being used to reach private networks.
 - **Ollama:** free AI on your own computer, optional. See [docs/OLLAMA.md](docs/OLLAMA.md)
 

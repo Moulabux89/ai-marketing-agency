@@ -10,7 +10,7 @@ from .. import ceo, schemas
 from ..deps import DB, AnyMember, Editor, Manager, audit
 from ..llm.gateway import month_start, spent_this_month
 from ..models import Business, LlmUsage, Organization, Task, TaskStatus
-from ..security import seo_limiter
+from ..security import seo_limiter, site_audit_limiter
 from ..seo import report as report_page
 
 router = APIRouter(prefix="/organizations/{org_id}", tags=["tasks"])
@@ -166,6 +166,30 @@ def ads_proposal(org_id: str, business_id: str, data: schemas.AdsProposalIn,
     return ceo.run_task(db, org_id, task.id)
 
 
+@router.post("/businesses/{business_id}/seo-site-audit", status_code=201,
+             response_model=schemas.TaskOut)
+def seo_site_audit(org_id: str, business_id: str, data: schemas.SiteAuditIn,
+                   actor: Editor, db: DB):
+    """Audit the home page and up to 9 more pages of the site (product pages first).
+
+    Needs no AI model. Can take up to a minute for 10 pages. A site that cannot be
+    reached leaves the task pending; a private or internal address fails at once.
+    """
+    business = _business(db, org_id, business_id)
+    if not site_audit_limiter.allow(f"site:{org_id}", 3, 3600):
+        raise HTTPException(429, "Too many site audits. Please try again in an hour.",
+                            {"Retry-After": "3600"})
+    task = Task(organization_id=org_id, business_id=business_id, agent="seo",
+                kind="seo_site_audit", title=f"SEO site audit, {data.max_pages} pages",
+                description=f"Site audit of {business.website_url}, up to {data.max_pages} pages",
+                priority=1, status=TaskStatus.PENDING, requires_approval=False)
+    db.add(task)
+    audit(db, "seo_site_audit.requested", actor.user_id, org_id, business_id=business_id,
+          max_pages=data.max_pages)
+    db.commit()
+    return ceo.run_task(db, org_id, task.id)
+
+
 @router.post("/businesses/{business_id}/run-pending", response_model=list[schemas.TaskOut])
 def run_pending(org_id: str, business_id: str, actor: Editor, db: DB,
                 limit: Annotated[int, Query(ge=1, le=50)] = 10):
@@ -201,12 +225,18 @@ def get_task(org_id: str, task_id: str, _: AnyMember, db: DB):
 def seo_report(org_id: str, task_id: str, _: AnyMember, db: DB):
     """A finished SEO audit as a printable page. Save it as .html and open it in a browser."""
     task = _task(db, org_id, task_id)
-    report = (task.result or {}).get("report")
-    if task.kind != "seo_audit" or task.status != TaskStatus.COMPLETED or not report:
+    result = task.result or {}
+    if task.status != TaskStatus.COMPLETED:
         raise HTTPException(409, "Only a completed SEO audit has a report")
     business = db.get(Business, task.business_id)
-    page = report_page.render_html(report, business.name if business else "Website",
-                                   (task.finished_at or task.created_at).strftime("%d %B %Y"))
+    name = business.name if business else "Website"
+    date = (task.finished_at or task.created_at).strftime("%d %B %Y")
+    if task.kind == "seo_audit" and result.get("report"):
+        page = report_page.render_html(result["report"], name, date)
+    elif task.kind == "seo_site_audit" and result.get("site_report"):
+        page = report_page.render_site_html(result["site_report"], name, date)
+    else:
+        raise HTTPException(409, "Only a completed SEO audit has a report")
     return HTMLResponse(page, headers={
         "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
         "Content-Disposition": 'inline; filename="seo-audit.html"'})

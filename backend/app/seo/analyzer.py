@@ -1,7 +1,7 @@
 """Reads a page's HTML and reports SEO problems in plain language."""
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 SKIP_TAGS = {"script", "style", "noscript", "template"}
 WEIGHTS = {"high": 15, "medium": 7, "low": 3}
@@ -17,6 +17,7 @@ class PageParser(HTMLParser):
         self.h1: list[str] = []
         self.h2 = self.images = self.images_no_alt = 0
         self.links_internal = self.links_external = self.words = 0
+        self.internal_urls: list[str] = []
         self._skip = 0
         self._capture: str | None = None
         self._buffer: list[str] = []
@@ -47,6 +48,8 @@ class PageParser(HTMLParser):
                 target = urlsplit(urljoin(self.base_url, href))
                 if target.netloc.lower() == self.host:
                     self.links_internal += 1
+                    if target.scheme in ("http", "https") and len(self.internal_urls) < 500:
+                        self.internal_urls.append(urldefrag(target.geturl())[0])
                 else:
                     self.links_external += 1
 
@@ -78,6 +81,17 @@ class Page:
     html: str
     has_robots: bool
     has_sitemap: bool
+
+
+def internal_links(html: str, base_url: str) -> list[str]:
+    """Addresses on the same site that the page links to (fragments removed)."""
+    parser = PageParser(base_url)
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:
+        pass
+    return parser.internal_urls
 
 
 def analyze(page: Page) -> dict:

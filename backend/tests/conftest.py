@@ -4,14 +4,16 @@ import os
 # names is wiped, so never point it at real data.
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "sqlite:///./test.db")
 os.environ["SECRET_KEY"] = "test-only-secret-key-not-for-production-use"
+# Tests must never depend on the developer's own .env file (real AI model, real URLs).
 os.environ["LLM_CHAIN"] = "mock/mock-free"
-os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
+os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"  # nothing listens here: a test that reaches it fails fast
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.db import Base, get_engine
 from app.main import app
-from app.security import login_limiter, seo_limiter
+from app.security import login_limiter, seo_limiter, site_audit_limiter
 
 PASSWORD = "correct-horse-battery"
 
@@ -22,6 +24,7 @@ def client():
     Base.metadata.create_all(get_engine())
     login_limiter.reset()
     seo_limiter.reset()
+    site_audit_limiter.reset()
     with TestClient(app) as test_client:
         yield test_client
 
@@ -54,6 +57,8 @@ def no_real_websites(monkeypatch, request):
     if "real_audit" in request.keywords:
         return
     import app.agents.tools as tools
+    monkeypatch.setattr(tools, "audit_pages", lambda url, max_pages: {
+        "url": url, "pages_checked": 1, "average_score": 90, "pages": [], "common_issues": []})
     monkeypatch.setattr(tools, "audit_site", lambda url: {
         "url": url, "score": 90, "counts": {"high": 0, "medium": 1, "low": 0},
         "findings": [{"id": "x", "severity": "medium", "message": "stub", "advice": ""}]})

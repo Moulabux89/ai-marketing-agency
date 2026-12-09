@@ -21,6 +21,7 @@ Send `Authorization: Bearer <token>` on every non-public request.
 | DELETE | `/api/v1/organizations/{org_id}/businesses/{business_id}` | owner, admin |
 | POST | `/api/v1/organizations/{org_id}/businesses/{business_id}/plan` | owner, admin, member |
 | POST | `/api/v1/organizations/{org_id}/businesses/{business_id}/seo-audit` | owner, admin, member |
+| POST | `/api/v1/organizations/{org_id}/businesses/{business_id}/seo-site-audit` | owner, admin, member |
 | POST | `/api/v1/organizations/{org_id}/businesses/{business_id}/product-descriptions` | owner, admin, member |
 | POST | `/api/v1/organizations/{org_id}/businesses/{business_id}/social-calendar` | owner, admin, member |
 | POST | `/api/v1/organizations/{org_id}/businesses/{business_id}/competitor-compare` | owner, admin, member |

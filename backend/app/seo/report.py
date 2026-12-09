@@ -68,3 +68,52 @@ def render_html(report: dict, business_name: str, audit_date: str) -> str:
 <footer>This audit reads one page (the address above). It checks basic on-page SEO only. It does not
 measure Google rankings, keywords, competitors or backlinks.</footer>
 </main></body></html>"""
+
+
+def render_site_html(site: dict, business_name: str, audit_date: str) -> str:
+    """The whole-site audit as one printable page. Every value is escaped."""
+    rows = []
+    for page in site.get("pages", []):
+        if page.get("error"):
+            rows.append(f"<tr><td>{escape(page.get('url', ''))}</td>"
+                        f"<td colspan='2'>Could not be read: {escape(str(page['error']))}</td></tr>")
+            continue
+        counts = page.get("counts") or {}
+        rows.append(f"<tr><td>{escape(page.get('url', ''))}</td>"
+                    f"<td><b>{escape(str(page.get('score')))}/100</b></td>"
+                    f"<td>{counts.get('high', 0)} fix first, {counts.get('medium', 0)} should fix, "
+                    f"{counts.get('low', 0)} nice to fix</td></tr>")
+    common = []
+    for issue in site.get("common_issues", []):
+        severity = issue.get("severity") if issue.get("severity") in LABELS else "low"
+        advice = f"<p class='advice'>{escape(issue['advice'])}</p>" if issue.get("advice") else ""
+        common.append(f"<div class='item {severity}'><p><span class='tag'>{LABELS[severity]}</span>"
+                      f" &middot; seen on {escape(str(issue.get('pages')))} pages</p>"
+                      f"<p>{escape(issue.get('message', ''))}</p>{advice}</div>")
+    per_page = []
+    for page in site.get("pages", []):
+        if page.get("error") or not page.get("issues"):
+            continue
+        items = "".join(f"<li><b>{LABELS.get(i['severity'], 'Nice to fix')}:</b> "
+                        f"{escape(i.get('message', ''))}</li>" for i in page["issues"])
+        per_page.append(f"<h3>{escape(page.get('url', ''))}</h3><ul>{items}</ul>")
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEO site audit - {escape(business_name)}</title><style>{CSS}h3{{font-size:16px;margin:22px 0 4px;word-break:break-all}}
+ul{{margin:4px 0 0;padding-left:20px}}td{{word-break:break-word}}</style></head>
+<body><main>
+<h1>SEO site audit: {escape(business_name)}</h1>
+<p class="muted">{escape(site.get('url', ''))} &middot; checked on {escape(audit_date)}</p>
+<div class="score"><b>{escape(str(site.get('average_score')))}/100</b>
+<div><p><b style="font-size:17px">Average of {escape(str(site.get('pages_checked', 0)))} pages</b></p>
+<p class="muted">This score comes from our own checklist. It is not a Google score.</p></div></div>
+<h2>Score of each page</h2>
+<table>{''.join(rows)}</table>
+<h2>Problems that repeat on several pages</h2>
+{''.join(common) or '<p>No problem was found on two or more pages.</p>'}
+<h2>What to improve on each page</h2>
+{''.join(per_page) or '<p>No findings.</p>'}
+<footer>This audit reads the home page and a few other pages of the site. It checks basic on-page SEO
+only. It does not measure Google rankings, keywords, competitors, backlinks or traffic.</footer>
+</main></body></html>"""

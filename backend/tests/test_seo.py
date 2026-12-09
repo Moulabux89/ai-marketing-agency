@@ -33,6 +33,12 @@ class Site(BaseHTTPRequestHandler):
             return self._send(302, b"", extra={"Location": "/loop"})
         if path == "/robots.txt":
             return self._send(200, b"User-agent: *\nSitemap: /sitemap.xml\n", "text/plain")
+        if path == "/sitemap.xml":
+            base = "http://" + self.headers["Host"]
+            xml = ("<urlset>" + "".join(f"<url><loc>{base}{p}</loc></url>" for p in (
+                "/products/a", "/products/b", "/about", "/cart", "/logo.png")) +
+                "<url><loc>https://other.example/products/z</loc></url></urlset>")
+            return self._send(200, xml.encode(), "application/xml")
         if path == "/data.json":
             return self._send(200, b"{}", "application/json")
         if path == "/huge":
@@ -235,3 +241,35 @@ def test_report_page_needs_a_completed_audit_and_the_right_org(client, make_tena
     assert client.get(f"{alice.url}/tasks/{failed['id']}/report", headers=alice.headers).status_code == 409
     assert client.get(f"{bob.url}/tasks/{failed['id']}/report", headers=bob.headers).status_code == 404
     assert client.get(f"{alice.url}/tasks/{failed['id']}/report").status_code in (401, 403)
+
+
+def test_pick_pages_prefers_products_and_skips_junk():
+    from app.seo.site_audit import pick_pages
+    found = ["https://shop.example/about", "https://shop.example/products/a?variant=1",
+             "https://shop.example/products/a", "https://shop.example/cart",
+             "https://shop.example/logo.png", "https://other.example/products/z",
+             "https://www.shop.example/products/b", "https://shop.example/", "ftp://shop.example/x",
+             "https://shop.example/collections/all"]
+    picked = pick_pages("https://shop.example/", found, 10)
+    assert picked == ["https://shop.example/products/a", "https://www.shop.example/products/b",
+                      "https://shop.example/collections/all", "https://shop.example/about"]
+    assert not any(x in " ".join(picked) for x in ("cart", "logo.png", "other.example", "ftp:"))
+    assert len(pick_pages("https://shop.example/", found, 2)) == 2
+
+
+def test_site_audit_checks_several_pages_of_the_local_site(site):
+    from app.seo.site_audit import audit_pages
+    result = audit_pages(site + "/", 4)
+    urls = [row["url"] for row in result["pages"]]
+    assert urls[0].rstrip("/") == site and len(urls) == 4
+    assert any("/products/" in u for u in urls) and not any("/cart" in u for u in urls)
+    assert all(row["error"] is None and row["score"] is not None for row in result["pages"])
+    assert result["pages_checked"] == 4 and result["average_score"] is not None
+    assert any(issue["id"] == "https" and issue["pages"] >= 2 for issue in result["common_issues"])
+
+
+def test_site_audit_keeps_going_when_one_page_fails(site):
+    from app.seo.site_audit import audit_pages
+    result = audit_pages(site + "/", 10)
+    assert result["pages_checked"] >= 2 and result["average_score"] is not None
+    assert {row["url"] for row in result["pages"]} >= {site + "/products/a", site + "/products/b"}

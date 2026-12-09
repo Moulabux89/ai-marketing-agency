@@ -446,3 +446,43 @@ def test_drafts_carry_flags_for_the_reviewer(client, shop, provider, chain):
     ok = client.post(f"{owner.url}/businesses/{business_id}/social-calendar", json={},
                      headers=owner.headers).json()
     assert ok["result"]["flags"] == ["unique", "traditional"]
+
+
+def test_site_audit_task_and_its_report_page(client, shop, monkeypatch):
+    import app.agents.tools as tools
+    fake = {"url": "https://shop.example.com/", "pages_checked": 2, "pages_failed": 1,
+            "average_score": 80, "common_issues": [
+                {"id": "x", "severity": "medium", "pages": 2, "message": "No <b>meta</b>", "advice": "Add it"}],
+            "pages": [
+                {"url": "https://shop.example.com/", "score": 80, "counts": {"high": 0, "medium": 1, "low": 0},
+                 "issues": [{"severity": "medium", "id": "x", "message": "No <b>meta</b>", "advice": ""}],
+                 "error": None},
+                {"url": "https://shop.example.com/p", "score": None, "counts": None, "issues": [],
+                 "error": "The website took too long to answer"}]}
+    seen = {}
+    monkeypatch.setattr(tools, "audit_pages", lambda url, max_pages: seen.update(n=max_pages) or fake)
+    owner, business_id = shop
+    url = f"{owner.url}/businesses/{business_id}/seo-site-audit"
+    response = client.post(url, json={"max_pages": 3}, headers=owner.headers)
+    assert response.status_code == 201, response.text
+    task = response.json()
+    assert task["status"] == "completed" and task["kind"] == "seo_site_audit" and seen["n"] == 3
+    assert task["result"]["site_report"]["average_score"] == 80
+    page = client.get(f"{owner.url}/tasks/{task['id']}/report", headers=owner.headers)
+    assert page.status_code == 200 and "80/100" in page.text
+    assert "No &lt;b&gt;meta&lt;/b&gt;" in page.text and "<b>meta</b>" not in page.text
+    assert "Could not be read" in page.text
+    assert "default-src 'none'" in page.headers["content-security-policy"]
+
+
+def test_site_audit_input_limits_and_other_orgs(client, shop, make_tenant):
+    owner, business_id = shop
+    url = f"{owner.url}/businesses/{business_id}/seo-site-audit"
+    for bad in ({"max_pages": 1}, {"max_pages": 11}, {"extra": 1}):
+        assert client.post(url, json=bad, headers=owner.headers).status_code == 422
+    other = make_tenant("other@example.com")
+    assert client.post(f"{other.url}/businesses/{business_id}/seo-site-audit", json={},
+                       headers=other.headers).status_code == 404
+    for _ in range(3):
+        assert client.post(url, json={}, headers=owner.headers).status_code == 201
+    assert client.post(url, json={}, headers=owner.headers).status_code == 429

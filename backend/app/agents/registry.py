@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from ..llm.gateway import LlmGateway
 from ..models import Business, Task
-from .tools import run_competitor_compare, run_seo_audit
+from .tools import run_competitor_compare, run_seo_audit, run_site_audit
 
 
 @dataclass(frozen=True)
@@ -134,6 +134,9 @@ def run_ads_proposal(task: Task, business: Business, gateway: LlmGateway) -> dic
 def run_agent(task: Task, business: Business, gateway: LlmGateway) -> dict:
     if task.kind == "seo_audit":  # real work, no AI model needed
         return run_seo_audit(business)
+    if task.kind == "seo_site_audit":  # real work, no AI model needed
+        pages = re.search(r"up to (\d+) pages", task.description)
+        return run_site_audit(business, int(pages.group(1)) if pages else 5)
     if task.kind == "competitor_compare":  # real page checks, no AI model needed
         urls = [line[2:].strip() for line in task.description.splitlines() if line.startswith("- ")]
         return run_competitor_compare(business, urls)

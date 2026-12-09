@@ -72,3 +72,4 @@ class RateLimiter:
 
 login_limiter = RateLimiter()
 seo_limiter = RateLimiter()  # website audits per organization
+site_audit_limiter = RateLimiter()  # whole-site audits per organization

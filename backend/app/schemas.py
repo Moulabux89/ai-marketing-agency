@@ -158,6 +158,10 @@ class AdsProposalIn(Input):
                       Field(max_length=5)] = []
 
 
+class SiteAuditIn(Input):
+    max_pages: Annotated[int, Field(ge=2, le=10)] = 5
+
+
 class UsageLine(BaseModel):
     provider: str
     model: str
