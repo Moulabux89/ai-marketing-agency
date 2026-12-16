@@ -51,6 +51,14 @@ SHOP = {"name": "My Shop", "website_url": "https://shop.example.com", "platform"
 
 
 @pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    """Tests must not sleep: the site audit pauses between pages in real life."""
+    import app.seo.site_audit as site_audit
+    monkeypatch.setattr(site_audit, "PAUSE_SECONDS", 0)
+    monkeypatch.setattr(site_audit, "RETRY_WAIT_SECONDS", 0)
+
+
+@pytest.fixture(autouse=True)
 def no_real_websites(monkeypatch, request):
     """Tests must not touch the internet. Tests that exercise the real audit code
     are marked real_audit and talk to a local test server instead."""

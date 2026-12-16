@@ -22,6 +22,8 @@ BAD = "<html><head><title>Hi</title></head><body><img src='a.jpg'><img src='b.jp
 
 
 class Site(BaseHTTPRequestHandler):
+    flaky_hits = 0
+
     def log_message(self, *args):
         pass
 
@@ -33,10 +35,20 @@ class Site(BaseHTTPRequestHandler):
             return self._send(302, b"", extra={"Location": "/loop"})
         if path == "/robots.txt":
             return self._send(200, b"User-agent: *\nSitemap: /sitemap.xml\n", "text/plain")
+        if path == "/slow":  # a shop that keeps answering "too many requests"
+            return self._send(429, b"<html><head><title>Too Many Requests</title></head>"
+                                   b"<body>Too many requests</body></html>")
+        if path == "/gone":
+            return self._send(404, b"<html><title>Not found</title></html>")
+        if path == "/flaky":  # says "too many requests" once, then works
+            Site.flaky_hits += 1
+            return self._send(429, b"<html><title>Wait</title></html>") if Site.flaky_hits == 1 \
+                else self._send(200, GOOD.encode())
         if path == "/sitemap.xml":
             base = "http://" + self.headers["Host"]
             xml = ("<urlset>" + "".join(f"<url><loc>{base}{p}</loc></url>" for p in (
-                "/products/a", "/products/b", "/about", "/cart", "/logo.png")) +
+                "/products/a", "/products/b", "/about", "/cart", "/logo.png", "/slow", "/gone",
+                "/flaky")) +
                 "<url><loc>https://other.example/products/z</loc></url></urlset>")
             return self._send(200, xml.encode(), "application/xml")
         if path == "/data.json":
@@ -268,8 +280,16 @@ def test_site_audit_checks_several_pages_of_the_local_site(site):
     assert any(issue["id"] == "https" and issue["pages"] >= 2 for issue in result["common_issues"])
 
 
-def test_site_audit_keeps_going_when_one_page_fails(site):
+def test_site_audit_does_not_score_error_pages(site):
+    """A shop that answers 'too many requests' must not get a fake low score."""
     from app.seo.site_audit import audit_pages
+    Site.flaky_hits = 0
     result = audit_pages(site + "/", 10)
-    assert result["pages_checked"] >= 2 and result["average_score"] is not None
-    assert {row["url"] for row in result["pages"]} >= {site + "/products/a", site + "/products/b"}
+    rows = {row["url"].replace(site, ""): row for row in result["pages"]}
+    assert rows["/slow"]["score"] is None and "slow down" in rows["/slow"]["error"]
+    assert rows["/gone"]["score"] is None and "error 404" in rows["/gone"]["error"]
+    assert rows["/flaky"]["error"] is None and rows["/flaky"]["score"] is not None  # retry worked
+    assert result["pages_failed"] == 2 and result["pages_checked"] == len(rows) - 2
+    scored = [row["score"] for row in result["pages"] if row["score"] is not None]
+    assert result["average_score"] == round(sum(scored) / len(scored))
+    assert {"/products/a", "/products/b"} <= set(rows)

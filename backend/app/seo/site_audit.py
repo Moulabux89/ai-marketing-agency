@@ -4,6 +4,7 @@ Product pages are picked first because they are the pages that sell. Every page 
 through the same safe fetcher (private addresses are refused, redirects re-checked).
 """
 import re
+import time
 from collections import Counter
 from urllib.parse import urljoin, urlsplit
 
@@ -15,6 +16,8 @@ SKIP_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".pdf", ".c
 SKIP_WORDS = ("/cart", "/checkout", "/account", "/login", "/register", "/search", "/wp-admin",
               "/admin", "/password")
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
+PAUSE_SECONDS = 1.0  # be polite: a short pause before each extra page
+RETRY_WAIT_SECONDS = 4.0  # waiting time when a shop answers "too many requests"
 
 
 def _host(url: str) -> str:
@@ -80,6 +83,15 @@ def _row(report: dict) -> dict:
             "words": data.get("words"), "issues": issues, "error": None}
 
 
+def _read_page(page_url: str) -> fetcher.Fetched:
+    """Read one page. If the site says 'too many requests' (429), wait once and try again."""
+    fetched = fetcher.fetch(page_url)
+    if fetched.status == 429:
+        time.sleep(RETRY_WAIT_SECONDS)
+        fetched = fetcher.fetch(page_url)
+    return fetched
+
+
 def audit_pages(url: str, max_pages: int) -> dict:
     """Audit the home page and up to max_pages - 1 other pages."""
     home = audit_site(url)  # raises FetchError / BlockedUrl: nothing useful without it
@@ -90,8 +102,15 @@ def audit_pages(url: str, max_pages: int) -> dict:
     others = pick_pages(home["url"], candidates, max_pages - 1)
     rows = [_row(home)]
     for page_url in others:
+        time.sleep(PAUSE_SECONDS)
         try:
-            fetched = fetcher.fetch(page_url)
+            fetched = _read_page(page_url)
+            if fetched.status == 429:
+                raise fetcher.FetchError("The website asked us to slow down (error 429). "
+                                         "Run the audit again later; this page was not scored")
+            if fetched.status >= 400:  # an error page says nothing about the real page
+                raise fetcher.FetchError(f"The page answered with error {fetched.status}, "
+                                         "so it was not scored")
             report = analyzer.analyze(analyzer.Page(fetched.url, fetched.status, fetched.elapsed_ms,
                                                     fetched.text, True, True))
             rows.append(_row(report))
